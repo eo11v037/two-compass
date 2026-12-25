@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Two Compass (診断モード)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-[#FAF8F5] text-slate-800 p-4">
+  <div id="root">読み込み中...</div>
+  <pre id="err" class="mt-4 p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs whitespace-pre-wrap hidden"></pre>
+
+  <script>
+    function showErr(msg) {
+      const el = document.getElementById('err');
+      el.classList.remove('hidden');
+      el.textContent += msg + "\n\n";
+    }
+    window.addEventListener('error', (e) => showErr("Error: " + e.message));
+    window.addEventListener('unhandledrejection', (e) => showErr("Promise: " + (e.reason && e.reason.message || e.reason)));
+  </script>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+    const firebaseConfig = {
+      apiKey: "AIzaSyB56FbMxGBwOzCuZRZOXRk097Gyy3pEfWU",
+      authDomain: "todo-29655.firebaseapp.com",
+      projectId: "todo-29655",
+      storageBucket: "todo-29655.firebasestorage.app",
+      messagingSenderId: "379675720598",
+      appId: "1:379675720598:web:e8c5af41205279e4b2fbb7"
+    };
+    const app = initializeApp(firebaseConfig);
+    window.__FB_AUTH__ = { auth: getAuth(app), provider: new GoogleAuthProvider(), signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut };
+    window.dispatchEvent(new Event("fb-auth-ready"));
+  </script>
+
+  <script type="text/babel">
+    const ALLOWED = ["kotanikazuki20@gmail.com", "k978955@gmail.com"];
+    function DiagApp() {
+      const [ready, setReady] = React.useState(Boolean(window.__FB_AUTH__));
+      const [user, setUser] = React.useState(null);
+      React.useEffect(() => {
+        const onR = () => setReady(true);
+        window.addEventListener("fb-auth-ready", onR);
+        return () => window.removeEventListener("fb-auth-ready", onR);
+      }, []);
+      React.useEffect(() => {
+        if (!ready) return;
+        const { auth, onAuthStateChanged, signOut } = window.__FB_AUTH__;
+        return onAuthStateChanged(auth, (u) => {
+          if (u && !ALLOWED.includes((u.email || "").toLowerCase())) {
+            showErr("許可されていないメール: " + u.email);
+            signOut(auth);
+            setUser(null);
+          } else {
+            setUser(u);
+          }
+        });
+      }, [ready]);
+
+      return (
+        <div className="max-w-md mx-auto bg-white rounded-2xl p-5 border border-stone-200 space-y-3">
+          <h1 className="font-bold text-lg">Two Compass 診断画面</h1>
+          <p className="text-xs text-slate-500">Firebase Auth: {ready ? "OK" : "待機中"}</p>
+          <p className="text-xs text-slate-500">ログイン: {user ? user.email : "未ログイン"}</p>
+          {!user && ready && (
+            <button
+              onClick={() => {
+                const { auth, provider, signInWithPopup } = window.__FB_AUTH__;
+                signInWithPopup(auth, provider).catch((e) => showErr("Login: " + e.message));
+              }}
+              className="w-full py-2.5 rounded-xl bg-teal-700 text-white text-sm font-bold"
+            >
+              Googleでログインテスト
+            </button>
+          )}
+        </div>
+      );
+    }
+    ReactDOM.createRoot(document.getElementById("root")).render(<DiagApp />);
+  </script>
+</body>
+</html>
