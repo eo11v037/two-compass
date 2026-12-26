@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Two Compass - 夫婦で後悔なく過ごすリスト＆予算</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    /* スクロールバーや基本フォントの調整 */
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans CJK JP", sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-[#FAF8F5] text-slate-800">
+  <div id="root">
+    <div class="min-h-screen flex items-center justify-center p-4 text-sm text-slate-500">
+      読み込み中...
+    </div>
+  </div>
+  <!-- エラー表示バナー（万が一の実行エラー時に原因を確認するため） -->
+  <pre id="err" class="fixed bottom-4 left-4 right-4 z-[100] max-h-40 overflow-auto p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl shadow-lg whitespace-pre-wrap hidden"></pre>
+
+  <script>
+    function showErr(msg) {
+      const el = document.getElementById('err');
+      if (!el) return;
+      el.classList.remove('hidden');
+      el.textContent += msg + "\n\n";
+    }
+    window.addEventListener('error', (e) => showErr("Error: " + e.message));
+    window.addEventListener('unhandledrejection', (e) => showErr("Promise: " + ((e.reason && e.reason.message) || e.reason)));
+  </script>
+
+  <!-- Firebase Auth (ES Modules) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      onAuthStateChanged,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyB56FbMxGBwOzCuZRZOXRk097Gyy3pEfWU",
+      authDomain: "todo-29655.firebaseapp.com",
+      projectId: "todo-29655",
+      storageBucket: "todo-29655.firebasestorage.app",
+      messagingSenderId: "379675720598",
+      appId: "1:379675720598:web:e8c5af41205279e4b2fbb7"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    window.__FB_AUTH__ = {
+      auth: getAuth(app),
+      provider: new GoogleAuthProvider(),
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      onAuthStateChanged,
+      signOut
+    };
+    window.dispatchEvent(new Event("fb-auth-ready"));
+  </script>
+
+  <!-- Two Compass 本体 (React + Babel) -->
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // ==========================================
+    // 設定定数
+    // ==========================================
+    const ALLOWED_EMAILS = ["kotanikazuki20@gmail.com", "k978955@gmail.com"];
+    const GAS_ENDPOINT = "https://script.google.com/macros/s/AKfycbyoQpmUPQmLJTPvgJTNwoYtdEg45AgPyWxqIyrLpT7td9nBuJIj2UpqT9Y5R_3rz1Yw6A/exec";
+
+    const STORAGE_KEY_ITEMS = 'two_compass_items_v1';
+    const STORAGE_KEY_BUDGET = 'two_compass_budget_v1';
+    const STORAGE_KEY_MVV = 'two_compass_mvv_v1';
+
+    const VALUE_OPTIONS = [
+      { id: 'family_memory', label: '家族の記憶', color: 'bg-amber-100 text-amber-800 border-amber-200', barColor: 'bg-amber-500' },
+      { id: 'couple_talk', label: '夫婦の対話', color: 'bg-rose-100 text-rose-800 border-rose-200', barColor: 'bg-rose-500' },
+      { id: 'curiosity', label: '知的好奇心・挑戦', color: 'bg-teal-100 text-teal-800 border-teal-200', barColor: 'bg-teal-600' },
+      { id: 'daily_taste', label: '暮らしを味わう', color: 'bg-emerald-100 text-emerald-800 border-emerald-200', barColor: 'bg-emerald-500' },
+    ];
+
+    const BUDGET_TIERS = {
+      '5k': { label: '〜5千円', estimate: 4000 },
+      '20k': { label: '〜2万円', estimate: 15000 },
+      '50k': { label: '〜5万円', estimate: 40000 },
+      'over50k': { label: '5万円以上', estimate: 80000 },
+    };
+
+    const DURATION_OPTIONS = ['半日', '1日', '宿泊'];
+    const DISTANCE_OPTIONS = ['30分以内', '1時間以内', '遠出'];
+    const STATUS_OPTIONS = {
+      spark: { label: '種火（妄想）', badge: 'bg-slate-100 text-slate-600 border-slate-200' },
+      candidate: { label: '今期候補', badge: 'bg-teal-50 text-teal-700 border-teal-200' },
+      done: { label: '完了', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      shelved: { label: '保留（寝かせる）', badge: 'bg-stone-100 text-stone-500 border-stone-200' },
+    };
+
+    // 初期サンプルデータ
+    const INITIAL_ITEMS = [
+      {
+        id: 'item-1',
+        title: '京都鉄道博物館でSLスチーム号',
+        area: '京都市下京区',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=京都鉄道博物館',
+        duration: '半日',
+        budgetTier: '5k',
+        budgetEstimate: 4500,
+        distance: '30分以内',
+        tags: ['雨・猛暑OK', '子連れOK'],
+        valueId: 'family_memory',
+        status: 'candidate',
+        note: '午前の早い時間に行けばSLの席が取りやすい。',
+        createdAt: '2026-10-01',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-2',
+        title: '夫婦で京都の隠れ家パン屋巡り',
+        area: '京都市左京区・中京区',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=京都市+パン屋',
+        duration: '半日',
+        budgetTier: '5k',
+        budgetEstimate: 4000,
+        distance: '30分以内',
+        tags: ['夫婦2人推奨'],
+        valueId: 'couple_talk',
+        status: 'candidate',
+        note: '平日に休みを合わせて3軒ハシゴし、鴨川沿いでコーヒーと一緒に食べる。',
+        createdAt: '2026-10-05',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-3',
+        title: '岐阜かかみがはら航空宇宙博物館',
+        area: '岐阜県各務原市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=岐阜かかみがはら航空宇宙博物館',
+        duration: '1日',
+        budgetTier: '20k',
+        budgetEstimate: 16000,
+        distance: '遠出',
+        tags: ['雨・猛暑OK', '子連れOK'],
+        valueId: 'curiosity',
+        status: 'candidate',
+        note: '実機展示が圧巻。高速道路のサービスエリアで昼食も楽しむ。',
+        createdAt: '2026-10-12',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-4',
+        title: '南紀白浜で1泊家族旅行',
+        area: '和歌山県白浜町',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=南紀白浜',
+        duration: '宿泊',
+        budgetTier: 'over50k',
+        budgetEstimate: 95000,
+        distance: '遠出',
+        tags: ['子連れOK'],
+        valueId: 'family_memory',
+        status: 'candidate',
+        note: '温泉と海鮮。海の見える部屋を早割で予約したい。',
+        createdAt: '2026-10-15',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-5',
+        title: '自宅で手ごねハードパン挑戦',
+        area: '自宅キッチン',
+        mapUrl: '',
+        duration: '半日',
+        budgetTier: '5k',
+        budgetEstimate: 2500,
+        distance: '30分以内',
+        tags: ['雨・猛暑OK', '夫婦2人推奨', '子連れOK'],
+        valueId: 'daily_taste',
+        status: 'done',
+        note: '準強力粉とドライイーストを買ってカンパーニュを焼く。',
+        createdAt: '2026-09-20',
+        completedAt: '2026-11-08',
+        log: '発酵に時間がかかったけど、焼きたての香りと外カリカリの食感が最高だった！次はクルミを入れてみたい。',
+      },
+      {
+        id: 'item-6',
+        title: '琵琶湖テラスで秋の景色を見る',
+        area: '滋賀県大津市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=びわ湖テラス',
+        duration: '1日',
+        budgetTier: '20k',
+        budgetEstimate: 18000,
+        distance: '1時間以内',
+        tags: ['子連れOK', '夫婦2人推奨'],
+        valueId: 'family_memory',
+        status: 'spark',
+        note: '天気の良い風のない日を狙う。防寒着を忘れずに。',
+        createdAt: '2026-10-22',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-7',
+        title: '有馬温泉の日帰り貸切風呂＋ランチ',
+        area: '兵庫県神戸市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=有馬温泉',
+        duration: '1日',
+        budgetTier: '50k',
+        budgetEstimate: 38000,
+        distance: '1時間以内',
+        tags: ['雨・猛暑OK', '夫婦2人推奨'],
+        valueId: 'couple_talk',
+        status: 'candidate',
+        note: '結婚記念日の候補。ゆっくり今後1年の作戦会議をする。',
+        createdAt: '2026-11-01',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-8',
+        title: '信楽焼の陶芸体験（夫婦のマグカップ作り）',
+        area: '滋賀県甲賀市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=信楽焼+陶芸体験',
+        duration: '1日',
+        budgetTier: '20k',
+        budgetEstimate: 14000,
+        distance: '1時間以内',
+        tags: ['雨・猛暑OK', '夫婦2人推奨'],
+        valueId: 'curiosity',
+        status: 'candidate',
+        note: '朝のコーヒーで毎日使えるカップを自分たちで作ってみたい。',
+        createdAt: '2026-11-05',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-9',
+        title: '宇治の老舗茶屋で抹茶パフェ＆平等院散歩',
+        area: '京都府宇治市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=宇治+平等院',
+        duration: '半日',
+        budgetTier: '5k',
+        budgetEstimate: 5000,
+        distance: '30分以内',
+        tags: ['子連れOK', '夫婦2人推奨'],
+        valueId: 'daily_taste',
+        status: 'done',
+        note: '紅葉のタイミングを少しずらして午前中に行ったら快適だった。',
+        createdAt: '2026-09-10',
+        completedAt: '2026-10-25',
+        log: '朝の宇治川沿いの空気が澄んでいて気持ちよかった。次は新茶の季節に行きたい。',
+      },
+    ];
+
+    const INITIAL_BUDGET = {
+      annualPool: 160000,
+      emergencyFund: 3000000,
+      monthlySurplus: 30000,
+    };
+
+    const INITIAL_MVV = {
+      mission: '「今しかできない体験」を先送りせず、夫婦と家族の記憶の資産を積み上げる。',
+      vision: '10年後に振り返ったとき、「お金も時間も、自分たちの大切なものに使い切ったね」と笑い合える状態。',
+      values: [
+        '完璧な計画より、まず小さな一歩（種火をすぐ試す）',
+        'モノより「一緒に笑った時間と対話」に配分する',
+        'できない理由を探す前に、何を寝かせて何を取るかを決める',
+      ],
+    };
+
+    // ==========================================
+    // 軽量インラインSVGアイコン（外部ライブラリ競合防止）
+    // ==========================================
+    const Icon = ({ name, className = "w-4 h-4" }) => {
+      const paths = {
+        compass: <><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></>,
+        pin: <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></>,
+        plus: <><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>,
+        x: <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>,
+        wallet: <><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></>,
+        reset: <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></>,
+        trash: <><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></>,
+        ext: <><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></>,
+        check: <><polyline points="20 6 9 17 4 12"/></>,
+        logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></>,
+        alert: <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></>,
+        edit: <><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></>,
+      };
+      return (
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+          {paths[name] || null}
+        </svg>
+      );
+    };
+
+    // ==========================================
+    // テキスト簡易解析ヘルパー
+    // ==========================================
+    function parseQuickInput(rawText) {
+      const text = rawText.trim();
+      if (!text) return null;
+
+      const urlMatch = text.match(/https?:\/\/[^\s]+/);
+      const mapUrl = urlMatch ? urlMatch[0] : '';
+
+      let cleanText = text.replace(/https?:\/\/[^\s]+/g, '').trim();
+      cleanText = cleanText.replace(/Google\s*マップ.*$/i, '').replace(/^[「『\s]+|[」』\s]+$/g, '');
+
+      const lines = cleanText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const title = lines[0] || (mapUrl ? 'Googleマップの登録スポット' : '新しいやりたいこと');
+
+      const areaMatch = cleanText.match(/(北海道|東京都|(?:京都|大阪)府|.{2,3}県)([^\s,、。]{1,8}(?:市|区|町|村))?/);
+      const area = areaMatch ? areaMatch[0] : (lines[1] || 'エリア未設定');
+
+      const guessedTags = [];
+      if (/博物館|水族館|美術館|カフェ|パン|温泉|室内|映画|モール|自宅/.test(text)) guessedTags.push('雨・猛暑OK');
+      if (/公園|鉄道|動物園|水族館|ファミリー|旅行/.test(text)) guessedTags.push('子連れOK');
+      if (/隠れ家|バー|記念日|温泉|パン屋|カフェ/.test(text)) guessedTags.push('夫婦2人推奨');
+
+      return {
+        title,
+        area,
+        mapUrl: mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(title)}`,
+        guessedTags,
+      };
+    }
+
+    // ==========================================
+    // Two Compass 本体アプリコンポーネント
+    // ==========================================
+    function TwoCompassApp({ user, onLogout }) {
+      const [activeTab, setActiveTab] = useState('launcher');
+
+      const [items, setItems] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_ITEMS);
+          return saved ? JSON.parse(saved) : INITIAL_ITEMS;
+        } catch {
+          return INITIAL_ITEMS;
+        }
+      });
+
+      const [budget, setBudget] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_BUDGET);
+          return saved ? JSON.parse(saved) : INITIAL_BUDGET;
+        } catch {
+          return INITIAL_BUDGET;
+        }
+      });
+
+      const [mvv, setMvv] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_MVV);
+          return saved ? JSON.parse(saved) : INITIAL_MVV;
+        } catch {
+          return INITIAL_MVV;
+        }
+      });
+
+      useEffect(() => {
+        try { localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items)); } catch (e) {}
+      }, [items]);
+
+      useEffect(() => {
+        try { localStorage.setItem(STORAGE_KEY_BUDGET, JSON.stringify(budget)); } catch (e) {}
+      }, [budget]);
+
+      useEffect(() => {
+        try { localStorage.setItem(STORAGE_KEY_MVV, JSON.stringify(mvv)); } catch (e) {}
+      }, [mvv]);
+
+      const [selectedFilter, setSelectedFilter] = useState('すべて');
+      const [statusFilter, setStatusFilter] = useState('active');
+      const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+      const [completeTarget, setCompleteTarget] = useState(null);
+      const [completeLogText, setCompleteLogText] = useState('');
+
+      const [quickRawText, setQuickRawText] = useState('');
+      const [isParsingUrl, setIsParsingUrl] = useState(false);
+      const [newItemForm, setNewItemForm] = useState({
+        title: '',
+        area: '',
+        mapUrl: '',
+        duration: '半日',
+        budgetTier: '5k',
+        distance: '30分以内',
+        tags: [],
+        valueId: 'family_memory',
+        status: 'candidate',
+        note: '',
+      });
+
+      const [isEditingMvv, setIsEditingMvv] = useState(false);
+      const [mvvDraft, setMvvDraft] = useState(mvv);
+      const [toastMessage, setToastMessage] = useState('');
+
+      const showToast = (msg) => {
+        setToastMessage(msg);
+        setTimeout(() => setToastMessage(''), 2800);
+      };
+
+      // Googleマップ短縮URLはGAS経由で自動解析、それ以外はローカル解析
+      const handleParseQuickText = async () => {
+        const raw = quickRawText.trim();
+        if (!raw) return;
+
+        const urlMatch = raw.match(/https?:\/\/[^\s]+/);
+        const url = urlMatch ? urlMatch[0] : '';
+
+        if (url && /maps\.app\.goo\.gl|goo\.gl\/maps|google\.[^/]+\/maps/i.test(url)) {
+          setIsParsingUrl(true);
+          try {
+            const res = await fetch(`${GAS_ENDPOINT}?url=${encodeURIComponent(url)}`);
+            const data = await res.json();
+            if (data && !data.error) {
+              const combinedText = `${data.title || ''} ${data.area || ''} ${raw}`;
+              const localGuessed = parseQuickInput(combinedText) || { guessedTags: [] };
+              setNewItemForm((prev) => ({
+                ...prev,
+                title: data.title || prev.title,
+                area: data.area || prev.area,
+                mapUrl: data.mapUrl || url,
+                tags: Array.from(new Set([...prev.tags, ...localGuessed.guessedTags])),
+              }));
+              showToast('GoogleマップURLから店名・エリアを自動取得しました！');
+              setIsParsingUrl(false);
+              return;
+            }
+          } catch (err) {
+            console.warn('GAS fetch failed, falling back to local parse:', err);
+          }
+          setIsParsingUrl(false);
+        }
+
+        const parsed = parseQuickInput(raw);
+        if (!parsed) return;
+        setNewItemForm((prev) => ({
+          ...prev,
+          title: parsed.title,
+          area: parsed.area,
+          mapUrl: parsed.mapUrl,
+          tags: Array.from(new Set([...prev.tags, ...parsed.guessedTags])),
+        }));
+        showToast('テキストからタイトル・エリア・タグを推測しました');
+      };
+
+      const handleAddItem = (e) => {
+        e.preventDefault();
+        if (!newItemForm.title.trim()) return;
+        const estimate = BUDGET_TIERS[newItemForm.budgetTier]?.estimate || 5000;
+        const item = {
+          id: `item-${Date.now()}`,
+          ...newItemForm,
+          title: newItemForm.title.trim(),
+          area: newItemForm.area.trim() || 'エリア未設定',
+          budgetEstimate: estimate,
+          createdAt: new Date().toISOString().slice(0, 10),
+          completedAt: null,
+          log: '',
+        };
+        setItems((prev) => [item, ...prev]);
+        setIsAddModalOpen(false);
+        setQuickRawText('');
+        setNewItemForm({
+          title: '',
+          area: '',
+          mapUrl: '',
+          duration: '半日',
+          budgetTier: '5k',
+          distance: '30分以内',
+          tags: [],
+          valueId: 'family_memory',
+          status: 'candidate',
+          note: '',
+        });
+        showToast('新しい「やりたいこと」を追加しました');
+      };
+
+      const handleStatusChange = (item, nextStatus) => {
+        if (nextStatus === 'done') {
+          setCompleteTarget(item);
+          setCompleteLogText(item.log || '');
+          return;
+        }
+        setItems((prev) =>
+          prev.map((it) => (it.id === item.id ? { ...it, status: nextStatus } : it))
+        );
+        showToast(`「${STATUS_OPTIONS[nextStatus].label}」に変更しました`);
+      };
+
+      const handleConfirmComplete = () => {
+        if (!completeTarget) return;
+        setItems((prev) =>
+          prev.map((it) =>
+            it.id === completeTarget.id
+              ? {
+                  ...it,
+                  status: 'done',
+                  completedAt: new Date().toISOString().slice(0, 10),
+                  log: completeLogText.trim(),
+                }
+              : it
+          )
+        );
+        setCompleteTarget(null);
+        setCompleteLogText('');
+        showToast('思い出ログと一緒に完了しました！');
+      };
+
+      const handleDeleteItem = (id) => {
+        setItems((prev) => prev.filter((it) => it.id !== id));
+        showToast('カードを削除しました');
+      };
+
+      const handleDowngradeBudget = (id) => {
+        setItems((prev) =>
+          prev.map((it) => {
+            if (it.id !== id) return it;
+            const reduced = Math.max(2000, Math.round((it.budgetEstimate * 0.7) / 1000) * 1000);
+            return {
+              ...it,
+              budgetEstimate: reduced,
+              duration: it.duration === '宿泊' ? '1日' : it.duration,
+              note: it.note.includes('（日帰り/グレード調整済）')
+                ? it.note
+                : `${it.note}（日帰り/グレード調整済）`.trim(),
+            };
+          })
+        );
+        showToast('予算・プランをライトに調整しました');
+      };
+
+      const handleResetDemo = () => {
+        setItems(INITIAL_ITEMS);
+        setBudget(INITIAL_BUDGET);
+        setMvv(INITIAL_MVV);
+        showToast('初期サンプルデータに戻しました');
+      };
+
+      const filteredItems = useMemo(() => {
+        return items.filter((item) => {
+          if (statusFilter === 'active' && (item.status === 'done' || item.status === 'shelved')) return false;
+          if (statusFilter === 'candidate' && item.status !== 'candidate') return false;
+          if (statusFilter === 'done' && item.status !== 'done') return false;
+          if (statusFilter === 'shelved' && item.status !== 'shelved') return false;
+
+          if (selectedFilter === 'すべて') return true;
+          if (['30分以内', '1時間以内', '遠出'].includes(selectedFilter)) {
+            return item.distance === selectedFilter;
+          }
+          return item.tags.includes(selectedFilter);
+        });
+      }, [items, selectedFilter, statusFilter]);
+
+      const candidateItems = useMemo(() => items.filter((it) => it.status === 'candidate'), [items]);
+      const candidateTotal = useMemo(
+        () => candidateItems.reduce((sum, it) => sum + (Number(it.budgetEstimate) || 0), 0),
+        [candidateItems]
+      );
+      const budgetDiff = budget.annualPool - candidateTotal;
+      const isOverBudget = budgetDiff < 0;
+      const overAmount = Math.abs(budgetDiff);
+      const progressPercent = budget.annualPool > 0
+        ? Math.min(100, Math.round((candidateTotal / budget.annualPool) * 100))
+        : 100;
+
+      const valueStats = useMemo(() => {
+        const activeSet = items.filter((it) => it.status === 'candidate' || it.status === 'done');
+        const totalCount = activeSet.length || 1;
+        return VALUE_OPTIONS.map((v) => {
+          const count = activeSet.filter((it) => it.valueId === v.id).length;
+          const doneCount = activeSet.filter((it) => it.valueId === v.id && it.status === 'done').length;
+          const spend = activeSet
+            .filter((it) => it.valueId === v.id)
+            .reduce((s, it) => s + (Number(it.budgetEstimate) || 0), 0);
+          return { ...v, count, doneCount, spend, percent: Math.round((count / totalCount) * 100) };
+        });
+      }, [items]);
+
+      const completedTimeline = useMemo(() => {
+        return items
+          .filter((it) => it.status === 'done')
+          .sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
+      }, [items]);
+
+      const getValueMeta = (valueId) => VALUE_OPTIONS.find((v) => v.id === valueId) || VALUE_OPTIONS[0];
+      const toggleFormTag = (tag) => {
+        setNewItemForm((prev) => ({
+          ...prev,
+          tags: prev.tags.includes(tag) ? prev.tags.filter((t) => t !== tag) : [...prev.tags, tag],
+        }));
+      };
+
+      return (
+        <div className="min-h-screen bg-[#FAF8F5] text-slate-800 pb-24 sm:pb-12">
+          {/* ヘッダー */}
+          <header className="sticky top-0 z-30 bg-[#FAF8F5]/90 backdrop-blur-md border-b border-stone-200/80">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-sm">
+                  <Icon name="compass" className="w-5 h-5" />
+                </div>
+                <div>
+                  <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 leading-none">
+                    Two Compass
+                  </h1>
+                  <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate max-w-[160px] sm:max-w-none">
+                    {user.email}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <button
+                  onClick={handleResetDemo}
+                  title="サンプルデータをリセット"
+                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-stone-200/60 rounded-lg transition-colors"
+                >
+                  <Icon name="reset" className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={onLogout}
+                  title="ログアウト"
+                  className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                >
+                  <Icon name="logout" className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setIsAddModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium px-3.5 py-2 rounded-xl shadow-sm transition-all active:scale-95"
+                >
+                  <Icon name="plus" className="w-4 h-4" />
+                  <span className="hidden sm:inline">新しく追加</span>
+                  <span className="sm:hidden">追加</span>
+                </button>
+              </div>
+            </div>
+
+            {/* PC用タブ */}
+            <div className="hidden sm:block max-w-5xl mx-auto px-6">
+              <nav className="flex gap-6 -mb-px">
+                {[
+                  { id: 'launcher', label: '今日どこ行く？（ランチャー）', icon: 'pin' },
+                  { id: 'budget', label: '年間ボード＆予算（トレードオフ）', icon: 'wallet', alert: isOverBudget },
+                  { id: 'compass', label: 'コンパス（MVV・振り返り）', icon: 'compass' },
+                ].map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex items-center gap-2 py-3 text-sm font-medium border-b-2 transition-colors ${
+                        isActive ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <Icon name={tab.icon} className="w-4 h-4" />
+                      {tab.label}
+                      {tab.alert && (
+                        <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E07A5F]/15 text-[#C0563B]">
+                          超過中
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </header>
+
+          {/* メインコンテンツ */}
+          <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7">
+            {/* 1. ランチャー */}
+            {activeTab === 'launcher' && (
+              <div className="space-y-5">
+                <section className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/80 shadow-sm space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-slate-700">今日の条件で即決する</div>
+                    <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl text-xs">
+                      {[
+                        { id: 'active', label: '未完了' },
+                        { id: 'candidate', label: '今期候補' },
+                        { id: 'done', label: '完了' },
+                        { id: 'shelved', label: '保留' },
+                      ].map((sf) => (
+                        <button
+                          key={sf.id}
+                          onClick={() => setStatusFilter(sf.id)}
+                          className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                            statusFilter === sf.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          {sf.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {['すべて', '雨・猛暑OK', '30分以内', '1時間以内', '遠出', '子連れOK', '夫婦2人推奨'].map((label) => {
+                      const active = selectedFilter === label;
+                      return (
+                        <button
+                          key={label}
+                          onClick={() => setSelectedFilter(label)}
+                          className={`px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
+                            active
+                              ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                              : 'bg-[#FAF8F5] text-slate-700 border-stone-200 hover:border-teal-400'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <div className="flex items-center justify-between px-1">
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    条件に一致：<span className="font-bold text-slate-800">{filteredItems.length}件</span>
+                  </p>
+                  <button
+                    onClick={() => setActiveTab('budget')}
+                    className={`text-xs font-medium inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
+                      isOverBudget ? 'bg-[#E07A5F]/10 text-[#C0563B] border-[#E07A5F]/30' : 'bg-teal-50 text-teal-800 border-teal-200'
+                    }`}
+                  >
+                    <Icon name="wallet" className="w-3.5 h-3.5" />
+                    今期候補 合計 ¥{candidateTotal.toLocaleString()}
+                  </button>
+                </div>
+
+                {filteredItems.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-10 text-center space-y-3">
+                    <p className="text-sm font-medium text-slate-700">この条件に合うスポットはまだありません</p>
+                    <button onClick={() => setSelectedFilter('すべて')} className="text-xs text-teal-700 font-medium underline">
+                      フィルターを解除する
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {filteredItems.map((item) => {
+                      const valMeta = getValueMeta(item.valueId);
+                      return (
+                        <article key={item.id} className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm flex flex-col justify-between gap-4">
+                          <div className="space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${valMeta.color}`}>
+                                  {valMeta.label}
+                                </span>
+                                <span className="text-[11px] text-slate-500 inline-flex items-center gap-0.5">
+                                  <Icon name="pin" className="w-3 h-3" />
+                                  {item.area}
+                                </span>
+                              </div>
+                              {item.mapUrl && (
+                                <a
+                                  href={item.mapUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg"
+                                >
+                                  マップ
+                                  <Icon name="ext" className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
+
+                            <div>
+                              <h3 className="text-base font-bold text-slate-900 leading-snug">{item.title}</h3>
+                              {item.note && <p className="text-xs text-slate-500 mt-1 leading-relaxed">{item.note}</p>}
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5 text-[11px]">
+                              <span className="px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 font-medium">{item.duration}</span>
+                              <span className="px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 font-medium">{item.distance}</span>
+                              <span className="px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 font-medium">
+                                約¥{Number(item.budgetEstimate).toLocaleString()}
+                              </span>
+                              {item.tags.map((t) => (
+                                <span key={t} className="px-2 py-0.5 rounded-md bg-teal-50/70 text-teal-800 border border-teal-100">
+                                  {t}
+                                </span>
+                              ))}
+                            </div>
+
+                            {item.status === 'done' && item.log && (
+                              <div className="bg-emerald-50/70 border border-emerald-100 rounded-xl p-3 text-xs text-emerald-900">
+                                <div className="font-semibold mb-1">思い出ログ（{item.completedAt}）</div>
+                                <p className="leading-relaxed">{item.log}</p>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap gap-1">
+                              {Object.entries(STATUS_OPTIONS).map(([key, meta]) => {
+                                const active = item.status === key;
+                                return (
+                                  <button
+                                    key={key}
+                                    onClick={() => handleStatusChange(item, key)}
+                                    className={`text-[11px] px-2.5 py-1 rounded-lg border font-medium transition-all ${
+                                      active ? 'bg-slate-800 text-white border-slate-800 shadow-sm' : 'bg-white text-slate-500 border-stone-200 hover:bg-stone-50'
+                                    }`}
+                                  >
+                                    {meta.label.replace(/（.*）/, '')}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <button
+                              onClick={() => handleDeleteItem(item.id)}
+                              className="p-1.5 text-stone-300 hover:text-rose-500 rounded-lg"
+                              title="削除"
+                            >
+                              <Icon name="trash" className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 2. 年間ボード＆予算 */}
+            {activeTab === 'budget' && (
+              <div className="space-y-6">
+                <section className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">家計簿は別アプリでOK。「3つの数字」だけ設定</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">ざっくり更新するだけで「何を優先し、何を寝かせるか」を判断できます。</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-[#FAF8F5] rounded-xl p-3.5 border border-stone-200">
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">年間体験予算枠</label>
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm text-slate-400">¥</span>
+                        <input
+                          type="number"
+                          step={10000}
+                          value={budget.annualPool}
+                          onChange={(e) => setBudget({ ...budget, annualPool: Math.max(0, Number(e.target.value)) })}
+                          className="w-full bg-transparent text-lg font-bold text-slate-900 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="bg-[#FAF8F5] rounded-xl p-3.5 border border-stone-200">
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">生活防衛ライン</label>
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm text-slate-400">¥</span>
+                        <input
+                          type="number"
+                          step={100000}
+                          value={budget.emergencyFund}
+                          onChange={(e) => setBudget({ ...budget, emergencyFund: Math.max(0, Number(e.target.value)) })}
+                          className="w-full bg-transparent text-lg font-bold text-slate-700 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="bg-[#FAF8F5] rounded-xl p-3.5 border border-stone-200">
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">今月の余剰見込み</label>
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm text-slate-400">¥</span>
+                        <input
+                          type="number"
+                          step={5000}
+                          value={budget.monthlySurplus}
+                          onChange={(e) => setBudget({ ...budget, monthlySurplus: Number(e.target.value) })}
+                          className="w-full bg-transparent text-lg font-bold text-teal-800 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className={`rounded-2xl p-5 border shadow-sm space-y-4 ${isOverBudget ? 'bg-[#FFF5F2] border-[#E07A5F]/40' : 'bg-teal-50/60 border-teal-200'}`}>
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-semibold text-slate-600">「今期候補」の概算合計</span>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
+                        ¥{candidateTotal.toLocaleString()}
+                        <span className="text-sm font-medium text-slate-500 ml-2">/ 予算枠 ¥{budget.annualPool.toLocaleString()}</span>
+                      </div>
+                    </div>
+                    <div className={`text-sm font-bold px-3 py-1 rounded-full ${isOverBudget ? 'bg-[#E07A5F] text-white' : 'bg-teal-700 text-white'}`}>
+                      {isOverBudget ? `¥${overAmount.toLocaleString()} オーバー` : `残り余裕 ¥${budgetDiff.toLocaleString()}`}
+                    </div>
+                  </div>
+
+                  <div className="w-full h-4 bg-white rounded-full overflow-hidden border border-stone-200/80">
+                    <div className={`h-full transition-all duration-500 ${isOverBudget ? 'bg-[#E07A5F]' : 'bg-teal-600'}`} style={{ width: `${progressPercent}%` }} />
+                  </div>
+
+                  {isOverBudget ? (
+                    <div className="bg-white/90 rounded-xl p-4 border border-[#E07A5F]/30 space-y-3">
+                      <div className="flex items-center gap-2 text-sm font-bold text-[#C0563B]">
+                        <Icon name="alert" className="w-4 h-4 shrink-0" />
+                        <span>後悔しないためのトレードオフ（3つの選択肢）</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <div className="p-3 rounded-lg bg-stone-50 border border-stone-200">
+                          <p className="font-bold text-slate-800 mb-1">1. 寝かせる（削る）</p>
+                          <p className="text-slate-600">優先度の低いものを「保留」にして来期に回しましょう。</p>
+                        </div>
+                        <div className="p-3 rounded-lg bg-stone-50 border border-stone-200">
+                          <p className="font-bold text-slate-800 mb-1">2. ずらす（グレード調整）</p>
+                          <p className="text-slate-600">「ライト調整」ボタンで日帰り化などを試せます。</p>
+                        </div>
+                        <div className="p-3 rounded-lg bg-stone-50 border border-stone-200">
+                          <p className="font-bold text-slate-800 mb-1">3. 取りにいく（家計調整）</p>
+                          <p className="text-slate-600">
+                            あと <span className="font-bold text-[#C0563B]">月＋¥{Math.ceil(overAmount / 12).toLocaleString()}</span> を作れば全部行けます。
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-teal-900">
+                      生活防衛ライン（¥{budget.emergencyFund.toLocaleString()}）を崩さずに、すべての「今期候補」を実行できます。
+                    </p>
+                  )}
+                </section>
+
+                <section className="space-y-3">
+                  <h3 className="text-sm font-bold text-slate-800 px-1">今期候補リスト（{candidateItems.length}件）</h3>
+                  <div className="bg-white rounded-2xl border border-stone-200/80 shadow-sm divide-y divide-stone-100">
+                    {candidateItems
+                      .slice()
+                      .sort((a, b) => b.budgetEstimate - a.budgetEstimate)
+                      .map((item) => {
+                        const valMeta = getValueMeta(item.valueId);
+                        return (
+                          <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${valMeta.color}`}>{valMeta.label}</span>
+                                <span className="text-[11px] text-slate-500">{item.duration}・{item.distance}</span>
+                              </div>
+                              <p className="text-sm font-bold text-slate-900">{item.title}</p>
+                            </div>
+                            <div className="flex items-center justify-between sm:justify-end gap-3">
+                              <span className="text-sm font-bold text-slate-900 min-w-[85px] text-right">
+                                ¥{Number(item.budgetEstimate).toLocaleString()}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={() => handleDowngradeBudget(item.id)}
+                                  className="text-xs px-2.5 py-1.5 rounded-lg border border-stone-200 text-slate-600 hover:bg-stone-100"
+                                >
+                                  ライト調整
+                                </button>
+                                <button
+                                  onClick={() => handleStatusChange(item, 'shelved')}
+                                  className="text-xs px-2.5 py-1.5 rounded-lg border border-[#E07A5F]/40 text-[#C0563B] hover:bg-[#E07A5F]/10 font-medium"
+                                >
+                                  保留にする
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* 3. コンパス */}
+            {activeTab === 'compass' && (
+              <div className="space-y-6">
+                <section className="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200/80 shadow-sm space-y-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-slate-900">夫婦のコンパス（Mission / Vision / Value）</h2>
+                    {!isEditingMvv ? (
+                      <button
+                        onClick={() => { setMvvDraft(mvv); setIsEditingMvv(true); }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:bg-teal-50 px-2.5 py-1.5 rounded-lg"
+                      >
+                        <Icon name="edit" className="w-3.5 h-3.5" />
+                        編集
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => setIsEditingMvv(false)} className="text-xs text-slate-500 px-2.5 py-1.5 rounded-lg hover:bg-stone-100">
+                          キャンセル
+                        </button>
+                        <button
+                          onClick={() => { setMvv(mvvDraft); setIsEditingMvv(false); showToast('夫婦のMVVを更新しました'); }}
+                          className="inline-flex items-center gap-1 text-xs font-medium bg-teal-700 text-white px-3 py-1.5 rounded-lg"
+                        >
+                          <Icon name="check" className="w-3.5 h-3.5" />
+                          保存
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {!isEditingMvv ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-[#FAF8F5] rounded-xl p-4 border border-stone-200/80 space-y-1.5">
+                        <span className="text-[10px] font-bold tracking-wider uppercase text-teal-700">Mission（何のために）</span>
+                        <p className="text-sm font-medium text-slate-800 leading-relaxed">{mvv.mission}</p>
+                      </div>
+                      <div className="bg-[#FAF8F5] rounded-xl p-4 border border-stone-200/80 space-y-1.5">
+                        <span className="text-[10px] font-bold tracking-wider uppercase text-[#C0563B]">Vision（目指す状態）</span>
+                        <p className="text-sm font-medium text-slate-800 leading-relaxed">{mvv.vision}</p>
+                      </div>
+                      <div className="md:col-span-2 bg-[#FAF8F5] rounded-xl p-4 border border-stone-200/80 space-y-2">
+                        <span className="text-[10px] font-bold tracking-wider uppercase text-slate-500">Values（判断の軸）</span>
+                        <ul className="space-y-1.5">
+                          {mvv.values.map((v, idx) => (
+                            <li key={idx} className="text-sm text-slate-700 flex items-start gap-2">
+                              <span className="w-5 h-5 rounded-full bg-teal-100 text-teal-800 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                {idx + 1}
+                              </span>
+                              <span>{v}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">Mission</label>
+                        <textarea rows={2} value={mvvDraft.mission} onChange={(e) => setMvvDraft({ ...mvvDraft, mission: e.target.value })} className="w-full rounded-xl border border-stone-300 p-3 text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">Vision</label>
+                        <textarea rows={2} value={mvvDraft.vision} onChange={(e) => setMvvDraft({ ...mvvDraft, vision: e.target.value })} className="w-full rounded-xl border border-stone-300 p-3 text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">Values（1行に1つ）</label>
+                        <textarea rows={3} value={mvvDraft.values.join('\n')} onChange={(e) => setMvvDraft({ ...mvvDraft, values: e.target.value.split('\n').filter((l) => l.trim() !== '') })} className="w-full rounded-xl border border-stone-300 p-3 text-sm" />
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <section className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm space-y-4">
+                  <h2 className="text-base font-bold text-slate-900">時間・お金の配分バランス（今期候補＋完了）</h2>
+                  <div className="space-y-4">
+                    {valueStats.map((v) => (
+                      <div key={v.id} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs sm:text-sm">
+                          <span className="font-semibold text-slate-800">{v.label}</span>
+                          <span className="text-slate-500">
+                            <span className="font-bold text-slate-800">{v.count}件</span>（完了{v.doneCount}） / 約¥{v.spend.toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="w-full h-3 bg-stone-100 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full transition-all duration-500 ${v.barColor}`} style={{ width: `${Math.max(v.count > 0 ? 6 : 0, v.percent)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm space-y-4">
+                  <h2 className="text-base font-bold text-slate-900">完了した思い出ログ（{completedTimeline.length}件）</h2>
+                  {completedTimeline.length === 0 ? (
+                    <p className="text-sm text-slate-500 py-4 text-center">まだ完了したログはありません。</p>
+                  ) : (
+                    <div className="relative pl-5 border-l-2 border-emerald-200 space-y-5">
+                      {completedTimeline.map((item) => {
+                        const valMeta = getValueMeta(item.valueId);
+                        return (
+                          <div key={item.id} className="relative">
+                            <span className="absolute -left-[27px] top-1 w-3 h-3 rounded-full bg-emerald-500 ring-4 ring-white" />
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                <span className="font-semibold text-emerald-700">{item.completedAt || '日付未記録'}</span>
+                                <span className={`text-[10px] px-2 py-0.5 rounded-full border ${valMeta.color}`}>{valMeta.label}</span>
+                              </div>
+                              <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
+                              <p className="text-xs text-slate-600 leading-relaxed bg-[#FAF8F5] rounded-xl p-3 border border-stone-200/70">
+                                {item.log || '（感想メモはまだありません）'}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+          </main>
+
+          {/* スマホ用ボトムナビ */}
+          <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-stone-200 px-2 py-1.5 flex items-center justify-around">
+            {[
+              { id: 'launcher', label: '今日どこ行く', icon: 'pin' },
+              { id: 'budget', label: '予算ボード', icon: 'wallet', alert: isOverBudget },
+              { id: 'compass', label: 'コンパス', icon: 'compass' },
+            ].map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-xl text-[11px] font-medium ${
+                    active ? 'text-teal-800 bg-teal-50' : 'text-slate-500'
+                  }`}
+                >
+                  <Icon name={tab.icon} className="w-5 h-5" />
+                  <span>{tab.label}</span>
+                  {tab.alert && <span className="absolute top-1 right-3 w-2 h-2 rounded-full bg-[#E07A5F]" />}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* 新規追加モーダル */}
+          {isAddModalOpen && (
+            <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+              <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[92vh] overflow-y-auto">
+                <div className="sticky top-0 bg-white px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+                  <h2 className="text-base font-bold text-slate-900">やりたいこと・行きたい場所を追加</h2>
+                  <button onClick={() => setIsAddModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <Icon name="x" className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <form onSubmit={handleAddItem} className="p-5 space-y-4">
+                  <div className="bg-teal-50/70 rounded-xl p-3.5 border border-teal-100 space-y-2">
+                    <label className="block text-xs font-bold text-teal-900">
+                      Googleマップの短縮URL / 共有テキストを貼って自動入力
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="https://maps.app.goo.gl/..."
+                        value={quickRawText}
+                        onChange={(e) => setQuickRawText(e.target.value)}
+                        className="flex-1 bg-white rounded-lg border border-teal-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={isParsingUrl}
+                        onClick={handleParseQuickText}
+                        className="shrink-0 bg-teal-700 hover:bg-teal-800 disabled:bg-teal-400 text-white text-xs font-medium px-3 py-2 rounded-lg"
+                      >
+                        {isParsingUrl ? '取得中...' : '自動入力'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">タイトル *</label>
+                      <input
+                        required
+                        type="text"
+                        value={newItemForm.title}
+                        onChange={(e) => setNewItemForm({ ...newItemForm, title: e.target.value })}
+                        placeholder="行きたい場所・やりたいこと"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">エリア</label>
+                      <input
+                        type="text"
+                        value={newItemForm.area}
+                        onChange={(e) => setNewItemForm({ ...newItemForm, area: e.target.value })}
+                        placeholder="例：滋賀県大津市"
+                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">所要時間</label>
+                      <select value={newItemForm.duration} onChange={(e) => setNewItemForm({ ...newItemForm, duration: e.target.value })} className="w-full rounded-xl border border-stone-300 px-2 py-2 text-xs bg-white">
+                        {DURATION_OPTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">予算レンジ</label>
+                      <select value={newItemForm.budgetTier} onChange={(e) => setNewItemForm({ ...newItemForm, budgetTier: e.target.value })} className="w-full rounded-xl border border-stone-300 px-2 py-2 text-xs bg-white">
+                        {Object.entries(BUDGET_TIERS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">距離目安</label>
+                      <select value={newItemForm.distance} onChange={(e) => setNewItemForm({ ...newItemForm, distance: e.target.value })} className="w-full rounded-xl border border-stone-300 px-2 py-2 text-xs bg-white">
+                        {DISTANCE_OPTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">条件タグ</label>
+                    <div className="flex flex-wrap gap-2">
+                      {['雨・猛暑OK', '子連れOK', '夫婦2人推奨'].map((t) => {
+                        const active = newItemForm.tags.includes(t);
+                        return (
+                          <button
+                            type="button"
+                            key={t}
+                            onClick={() => toggleFormTag(t)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-medium border ${
+                              active ? 'bg-teal-700 text-white border-teal-700' : 'bg-stone-50 text-slate-600 border-stone-200'
+                            }`}
+                          >
+                            {t}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">満たしたいValue</label>
+                    <div className="flex flex-wrap gap-2">
+                      {VALUE_OPTIONS.map((v) => {
+                        const active = newItemForm.valueId === v.id;
+                        return (
+                          <button
+                            type="button"
+                            key={v.id}
+                            onClick={() => setNewItemForm({ ...newItemForm, valueId: v.id })}
+                            className={`px-3 py-1.5 rounded-full text-xs font-medium border ${
+                              active ? `${v.color} ring-2 ring-offset-1 ring-teal-500` : 'bg-white text-slate-500 border-stone-200'
+                            }`}
+                          >
+                            {v.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">メモ（任意）</label>
+                    <textarea rows={2} value={newItemForm.note} onChange={(e) => setNewItemForm({ ...newItemForm, note: e.target.value })} placeholder="ベストな季節、予約のコツなど" className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs" />
+                  </div>
+
+                  <button type="submit" className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold py-3 rounded-xl shadow-sm">
+                    リストに追加する
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* 完了ログ入力モーダル */}
+          {completeTarget && (
+            <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white w-full max-w-md rounded-2xl shadow-xl p-5 space-y-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <span className="text-[11px] font-bold text-emerald-700">おつかれさまでした！</span>
+                    <h3 className="text-base font-bold text-slate-900 mt-0.5">{completeTarget.title}</h3>
+                  </div>
+                  <button onClick={() => setCompleteTarget(null)} className="p-1 text-slate-400 hover:text-slate-700">
+                    <Icon name="x" className="w-5 h-5" />
+                  </button>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">ひとこと感想・思い出ログ（任意）</label>
+                  <textarea rows={3} value={completeLogText} onChange={(e) => setCompleteLogText(e.target.value)} placeholder="一番楽しかった瞬間や、次に行くときのメモなど" className="w-full rounded-xl border border-stone-300 p-3 text-sm" />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setCompleteTarget(null)} className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-stone-100 rounded-xl">キャンセル</button>
+                  <button onClick={handleConfirmComplete} className="px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-sm">完了してログを残す</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {toastMessage && (
+            <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900/90 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap">
+              {toastMessage}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // 認証ゲート（ログイン後に本体画面へ切り替え）
+    // ==========================================
+    function AuthGate() {
+      const [ready, setReady] = useState(Boolean(window.__FB_AUTH__));
+      const [user, setUser] = useState(null);
+      const [checking, setChecking] = useState(true);
+      const [authError, setAuthError] = useState('');
+
+      useEffect(() => {
+        const onR = () => setReady(true);
+        window.addEventListener("fb-auth-ready", onR);
+        return () => window.removeEventListener("fb-auth-ready", onR);
+      }, []);
+
+      useEffect(() => {
+        if (!ready) return;
+        const { auth, getRedirectResult, onAuthStateChanged, signOut } = window.__FB_AUTH__;
+
+        getRedirectResult(auth).catch((e) => {
+          console.warn("Redirect result error:", e);
+        });
+
+        const unsub = onAuthStateChanged(auth, (u) => {
+          if (u) {
+            const email = (u.email || "").toLowerCase();
+            if (!ALLOWED_EMAILS.includes(email)) {
+              setAuthError(`このアカウント（${u.email}）はアクセスが許可されていません。`);
+              signOut(auth);
+              setUser(null);
+            } else {
+              setAuthError('');
+              setUser(u);
+            }
+          } else {
+            setUser(null);
+          }
+          setChecking(false);
+        });
+
+        return () => unsub();
+      }, [ready]);
+
+      const handleLogin = async () => {
+        if (!ready) return;
+        setAuthError('');
+        const { auth, provider, signInWithPopup, signInWithRedirect } = window.__FB_AUTH__;
+        try {
+          await signInWithPopup(auth, provider);
+        } catch (e) {
+          if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/popup-closed-by-user')) {
+            await signInWithRedirect(auth, provider);
+          } else {
+            setAuthError("ログインエラー: " + (e.message || e));
+          }
+        }
+      };
+
+      const handleLogout = () => {
+        if (!ready) return;
+        window.__FB_AUTH__.signOut(window.__FB_AUTH__.auth);
+      };
+
+      if (checking) {
+        return (
+          <div className="min-h-screen flex flex-col items-center justify-center p-4 gap-3 text-slate-500">
+            <div className="w-10 h-10 rounded-2xl bg-teal-700 text-white flex items-center justify-center shadow-sm">
+              <Icon name="compass" className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-medium">ログイン状態を確認中...</p>
+          </div>
+        );
+      }
+
+      if (user) {
+        return <TwoCompassApp user={user} onLogout={handleLogout} />;
+      }
+
+      return (
+        <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white rounded-3xl p-7 border border-stone-200/80 shadow-sm text-center space-y-5">
+            <div className="w-14 h-14 rounded-2xl bg-teal-700 text-white flex items-center justify-center mx-auto shadow-md">
+              <Icon name="compass" className="w-7 h-7" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="text-xl font-bold text-slate-900">Two Compass</h1>
+              <p className="text-xs text-slate-500">夫婦で後悔なく過ごすリスト＆予算</p>
+            </div>
+            {authError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl text-left">
+                {authError}
+              </div>
+            )}
+            <button
+              onClick={handleLogin}
+              className="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-sm transition-all active:scale-95"
+            >
+              Googleでログイン
+            </button>
+            <p className="text-[11px] text-slate-400">
+              登録済みのGoogleアカウントのみ利用できます
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<AuthGate />);
+  </script>
+</body>
+</html>
