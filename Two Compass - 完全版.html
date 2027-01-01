@@ -1,0 +1,1679 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Two Compass - 夫婦で後悔なく過ごすリスト＆予算</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+    }
+  </script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- React & ReactDOM & Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background-color: #0b0e11;
+      color: #e2e8f0;
+    }
+    /* スクロールバーもダークに調整 */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0b0e11; }
+    ::-webkit-scrollbar-thumb { background: #2d3748; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #4a5568; }
+  </style>
+</head>
+<body class="bg-[#0b0e11] text-slate-200 antialiased">
+  <div id="root">
+    <div class="min-h-screen flex items-center justify-center text-sm text-slate-400">
+      読み込み中...
+    </div>
+  </div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // ==========================================
+    // 接続先・定数定義
+    // ==========================================
+    const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbzll95rXVTRrOaywKeHMxxwReswLerjOU76Z8TPOb-9X69cHPOIUSdsCdzQvAF9PBZe/exec';
+
+    const STORAGE_KEY_ITEMS = 'two_compass_items_v2';
+    const STORAGE_KEY_TODOS = 'two_compass_todos_v1';
+    const STORAGE_KEY_BUDGET = 'two_compass_budget_v1';
+    const STORAGE_KEY_MVV = 'two_compass_mvv_v1';
+    const STORAGE_KEY_TAGS = 'two_compass_tags_v1';
+    const STORAGE_KEY_TODO_CATS = 'two_compass_todo_cats_v1';
+    const STORAGE_KEY_VALUES = 'two_compass_values_v1';
+
+    const INITIAL_TAG_OPTIONS = ['雨・猛暑OK', '子連れOK', '夫婦2人推奨'];
+    const INITIAL_TODO_CATEGORIES = ['家事・片づけ', '自己学習', '手続き・お金', '趣味・制作'];
+
+    const VALUE_OPTIONS = [
+      { id: 'family_memory', label: '家族の記憶', color: 'bg-amber-950/70 text-amber-300 border-amber-800/60', barColor: 'bg-amber-500' },
+      { id: 'couple_talk', label: '夫婦の対話', color: 'bg-rose-950/70 text-rose-300 border-rose-800/60', barColor: 'bg-rose-500' },
+      { id: 'curiosity', label: '知的好奇心・挑戦', color: 'bg-teal-950/70 text-teal-300 border-teal-800/60', barColor: 'bg-teal-500' },
+      { id: 'daily_taste', label: '暮らしを味わう', color: 'bg-emerald-950/70 text-emerald-300 border-emerald-800/60', barColor: 'bg-emerald-500' },
+    ];
+
+    const BUDGET_TIERS = {
+      '5k': { label: '〜5千円', estimate: 4000 },
+      '20k': { label: '〜2万円', estimate: 15000 },
+      '50k': { label: '〜5万円', estimate: 40000 },
+      'over50k': { label: '5万円以上', estimate: 80000 },
+    };
+
+    const DURATION_OPTIONS = ['半日', '1日', '宿泊'];
+    const DISTANCE_OPTIONS = ['30分以内', '1時間以内', '遠出'];
+
+    const TODO_DURATION_OPTIONS = ['15分以内', '30分', '1時間', '半日'];
+    const TODO_ENERGY_OPTIONS = [
+      { id: 'low', label: 'サクッと（低）', badge: 'bg-emerald-950/60 text-emerald-300 border-emerald-800/50' },
+      { id: 'mid', label: 'ふつう', badge: 'bg-amber-950/60 text-amber-300 border-amber-800/50' },
+      { id: 'high', label: '気合い必要（高）', badge: 'bg-rose-950/60 text-rose-300 border-rose-800/50' },
+    ];
+    const TODO_OWNER_OPTIONS = ['自分', 'パートナー', '2人で'];
+
+    const STATUS_OPTIONS = {
+      spark: { label: '種火', badge: 'bg-slate-800 text-slate-300 border-slate-700' },
+      candidate: { label: '今期候補', badge: 'bg-teal-950 text-teal-300 border-teal-800' },
+      done: { label: '完了', badge: 'bg-emerald-950 text-emerald-300 border-emerald-800' },
+      shelved: { label: '保留', badge: 'bg-neutral-900 text-neutral-400 border-neutral-800' },
+    };
+
+    // 初期サンプルデータ：行きたい場所（お出かけ）
+    const INITIAL_ITEMS = [
+      {
+        id: 'item-1',
+        title: '京都鉄道博物館でSLスチーム号',
+        area: '京都市下京区',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=京都鉄道博物館',
+        duration: '半日',
+        budgetTier: '5k',
+        budgetEstimate: 4500,
+        distance: '30分以内',
+        tags: ['雨・猛暑OK', '子連れOK'],
+        valueId: 'family_memory',
+        status: 'candidate',
+        note: '午前の早い時間に行けばSLの席が取りやすい。',
+        createdAt: '2026-10-01',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-2',
+        title: '夫婦で京都の隠れ家パン屋巡り',
+        area: '京都市左京区・中京区',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=京都市+パン屋',
+        duration: '半日',
+        budgetTier: '5k',
+        budgetEstimate: 4000,
+        distance: '30分以内',
+        tags: ['夫婦2人推奨'],
+        valueId: 'couple_talk',
+        status: 'candidate',
+        note: '平日に休みを合わせて3軒ハシゴし、鴨川沿いでコーヒーと一緒に食べる。',
+        createdAt: '2026-10-05',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-3',
+        title: '岐阜かかみがはら航空宇宙博物館',
+        area: '岐阜県各務原市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=岐阜かかみがはら航空宇宙博物館',
+        duration: '1日',
+        budgetTier: '20k',
+        budgetEstimate: 16000,
+        distance: '遠出',
+        tags: ['雨・猛暑OK', '子連れOK'],
+        valueId: 'curiosity',
+        status: 'candidate',
+        note: '実機展示が圧巻。高速道路のサービスエリアで昼食も楽しむ。',
+        createdAt: '2026-10-12',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-4',
+        title: '南紀白浜で1泊家族旅行',
+        area: '和歌山県白浜町',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=南紀白浜',
+        duration: '宿泊',
+        budgetTier: 'over50k',
+        budgetEstimate: 95000,
+        distance: '遠出',
+        tags: ['子連れOK'],
+        valueId: 'family_memory',
+        status: 'candidate',
+        note: '温泉と海鮮。海の見える部屋を早割で予約したい。',
+        createdAt: '2026-10-15',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-6',
+        title: 'びわ湖テラスで秋の景色を見る',
+        area: '滋賀県大津市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=びわ湖テラス',
+        duration: '1日',
+        budgetTier: '20k',
+        budgetEstimate: 18000,
+        distance: '1時間以内',
+        tags: ['子連れOK', '夫婦2人推奨'],
+        valueId: 'family_memory',
+        status: 'spark',
+        note: '天気の良い風のない日を狙う。防寒着を忘れずに。',
+        createdAt: '2026-10-22',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-7',
+        title: '有馬温泉の日帰り貸切風呂＋ランチ',
+        area: '兵庫県神戸市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=有馬温泉',
+        duration: '1日',
+        budgetTier: '50k',
+        budgetEstimate: 38000,
+        distance: '1時間以内',
+        tags: ['雨・猛暑OK', '夫婦2人推奨'],
+        valueId: 'couple_talk',
+        status: 'candidate',
+        note: '結婚記念日の候補。ゆっくり今後1年の作戦会議をする。',
+        createdAt: '2026-11-01',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'item-9',
+        title: '宇治の老舗茶屋で抹茶パフェ＆平等院散歩',
+        area: '京都府宇治市',
+        mapUrl: 'https://www.google.com/maps/search/?api=1&query=宇治+平等院',
+        duration: '半日',
+        budgetTier: '5k',
+        budgetEstimate: 5000,
+        distance: '30分以内',
+        tags: ['子連れOK', '夫婦2人推奨'],
+        valueId: 'daily_taste',
+        status: 'done',
+        note: '紅葉のタイミングを少しずらして午前中に行ったら快適だった。',
+        createdAt: '2026-09-10',
+        completedAt: '2026-10-25',
+        log: '朝の宇治川沿いの空気が澄んでいて気持ちよかった。次は新茶の季節に行きたい。',
+      },
+    ];
+
+    // 初期サンプルデータ：やりたいこと（暮らし・ToDo）
+    const INITIAL_TODOS = [
+      {
+        id: 'todo-1',
+        title: '子供部屋のクローゼット整理',
+        category: '家事・片づけ',
+        duration: '1時間',
+        energy: 'high',
+        owner: '2人で',
+        valueId: 'daily_taste',
+        budgetEstimate: 5000,
+        status: 'candidate',
+        note: 'サイズアウトした服を分別し、ニトリの収納ボックスサイズを測る。',
+        createdAt: '2026-12-01',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'todo-2',
+        title: '自己学習：読みたい技術書を1章進める',
+        category: '自己学習',
+        duration: '30分',
+        energy: 'mid',
+        owner: '自分',
+        valueId: 'curiosity',
+        budgetEstimate: 0,
+        status: 'candidate',
+        note: '寝る前の30分でメモを取りながら読む。',
+        createdAt: '2026-12-05',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'todo-3',
+        title: 'キッチンの引き出し（調味料まわり）の整理',
+        category: '家事・片づけ',
+        duration: '15分以内',
+        energy: 'low',
+        owner: '自分',
+        valueId: 'daily_taste',
+        budgetEstimate: 0,
+        status: 'candidate',
+        note: '賞味期限切れのスパイスだけ先に捨てる。',
+        createdAt: '2026-12-10',
+        completedAt: null,
+        log: '',
+      },
+      {
+        id: 'todo-4',
+        title: 'スマホ・ネット回線の固定費見直し',
+        category: '手続き・お金',
+        duration: '30分',
+        energy: 'mid',
+        owner: '2人で',
+        valueId: 'daily_taste',
+        budgetEstimate: 0,
+        status: 'done',
+        note: '使っていないオプションを解約する。',
+        createdAt: '2026-11-15',
+        completedAt: '2026-11-28',
+        log: '月2,500円の節約になった！その分お出かけ予算に回せる。',
+      },
+    ];
+
+    const INITIAL_BUDGET = {
+      annualPool: 160000,
+      emergencyFund: 3000000,
+      monthlySurplus: 30000,
+    };
+
+    const INITIAL_MVV = {
+      mission: '「今しかできない体験」を先送りせず、夫婦と家族の記憶の資産を積み上げる。',
+      vision: '10年後に振り返ったとき、「お金も時間も、自分たちの大切なものに使い切ったね」と笑い合える状態。',
+      values: [
+        '完璧な計画より、まず小さな一歩（種火をすぐ試す）',
+        'モノより「一緒に笑った時間と対話」に配分する',
+        'できない理由を探す前に、何を寝かせて何を取るかを決める',
+      ],
+    };
+
+    function parseQuickInputLocal(rawText) {
+      const text = rawText.trim();
+      if (!text) return null;
+      const urlMatch = text.match(/https?:\/\/[^\s]+/);
+      const mapUrl = urlMatch ? urlMatch[0] : '';
+      let cleanText = text.replace(/https?:\/\/[^\s]+/g, '').trim();
+      cleanText = cleanText.replace(/Google\s*マップ.*$/i, '').replace(/^[「『\s]+|[」』\s]+$/g, '');
+      const lines = cleanText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const title = lines[0] || (mapUrl ? 'Googleマップの登録スポット' : '新しいお出かけ先');
+      const areaMatch = cleanText.match(/(北海道|東京都|(?:京都|大阪)府|.{2,3}県)([^\s,、。]{1,8}(?:市|区|町|村))?/);
+      const area = areaMatch ? areaMatch[0] : (lines[1] || 'エリア未設定');
+      const guessedTags = [];
+      if (/博物館|水族館|美術館|カフェ|パン|温泉|室内|映画|モール|自宅/.test(text)) guessedTags.push('雨・猛暑OK');
+      if (/公園|鉄道|動物園|水族館|ファミリー|旅行/.test(text)) guessedTags.push('子連れOK');
+      if (/隠れ家|バー|記念日|温泉|パン屋|カフェ/.test(text)) guessedTags.push('夫婦2人推奨');
+      return {
+        title,
+        area,
+        mapUrl: mapUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(title)}`,
+        guessedTags,
+      };
+    }
+
+    // メインコンポーネント
+    function App() {
+      // 'outing' | 'todo' | 'budget' | 'compass'
+      const [activeTab, setActiveTab] = useState('outing');
+
+      const [items, setItems] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_ITEMS) || localStorage.getItem('two_compass_items_v1');
+          return saved ? JSON.parse(saved) : INITIAL_ITEMS;
+        } catch { return INITIAL_ITEMS; }
+      });
+
+      const [todos, setTodos] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_TODOS);
+          return saved ? JSON.parse(saved) : INITIAL_TODOS;
+        } catch { return INITIAL_TODOS; }
+      });
+
+      const [budget, setBudget] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_BUDGET);
+          return saved ? JSON.parse(saved) : INITIAL_BUDGET;
+        } catch { return INITIAL_BUDGET; }
+      });
+
+      const [mvv, setMvv] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_MVV);
+          return saved ? JSON.parse(saved) : INITIAL_MVV;
+        } catch { return INITIAL_MVV; }
+      });
+
+      const [tagOptions, setTagOptions] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_TAGS);
+          return saved ? JSON.parse(saved) : INITIAL_TAG_OPTIONS;
+        } catch { return INITIAL_TAG_OPTIONS; }
+      });
+
+      const [todoCategories, setTodoCategories] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_TODO_CATS);
+          return saved ? JSON.parse(saved) : INITIAL_TODO_CATEGORIES;
+        } catch { return INITIAL_TODO_CATEGORIES; }
+      });
+
+      const [valueOptions, setValueOptions] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY_VALUES);
+          return saved ? JSON.parse(saved) : VALUE_OPTIONS;
+        } catch { return VALUE_OPTIONS; }
+      });
+
+      useEffect(() => { try { localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items)); } catch (e) {} }, [items]);
+      useEffect(() => { try { localStorage.setItem(STORAGE_KEY_TODOS, JSON.stringify(todos)); } catch (e) {} }, [todos]);
+      useEffect(() => { try { localStorage.setItem(STORAGE_KEY_BUDGET, JSON.stringify(budget)); } catch (e) {} }, [budget]);
+      useEffect(() => { try { localStorage.setItem(STORAGE_KEY_MVV, JSON.stringify(mvv)); } catch (e) {} }, [mvv]);
+      useEffect(() => { try { localStorage.setItem(STORAGE_KEY_TAGS, JSON.stringify(tagOptions)); } catch (e) {} }, [tagOptions]);
+      useEffect(() => { try { localStorage.setItem(STORAGE_KEY_TODO_CATS, JSON.stringify(todoCategories)); } catch (e) {} }, [todoCategories]);
+      useEffect(() => { try { localStorage.setItem(STORAGE_KEY_VALUES, JSON.stringify(valueOptions)); } catch (e) {} }, [valueOptions]);
+
+      // フィルター状態（お出かけ）
+      const [selectedFilter, setSelectedFilter] = useState('すべて');
+      const [statusFilter, setStatusFilter] = useState('active');
+
+      // フィルター状態（やりたいことToDo）
+      const [todoCatFilter, setTodoCatFilter] = useState('すべて');
+      const [todoDurationFilter, setTodoDurationFilter] = useState('すべて');
+      const [todoOwnerFilter, setTodoOwnerFilter] = useState('すべて');
+      const [todoStatusFilter, setTodoStatusFilter] = useState('active');
+
+      // モーダル状態
+      const [isAddOutingOpen, setIsAddOutingOpen] = useState(false);
+      const [isAddTodoOpen, setIsAddTodoOpen] = useState(false);
+      const [editingOutingId, setEditingOutingId] = useState(null);
+      const [editingTodoId, setEditingTodoId] = useState(null);
+      const [deleteTarget, setDeleteTarget] = useState(null); // { type: 'outing'|'todo', item }
+      const [completeTarget, setCompleteTarget] = useState(null); // { type: 'outing'|'todo', item }
+      const [completeLogText, setCompleteLogText] = useState('');
+      // 追加・更新処理（お出かけ）
+      const handleAddItem = (e) => {
+        e.preventDefault();
+        if (!newItemForm.title.trim()) return;
+        const estimate = BUDGET_TIERS[newItemForm.budgetTier]?.estimate || 5000;
+        if (editingOutingId) {
+          setItems((prev) =>
+            prev.map((it) =>
+              it.id === editingOutingId
+                ? {
+                    ...it,
+                    ...newItemForm,
+                    title: newItemForm.title.trim(),
+                    area: newItemForm.area.trim() || 'エリア未設定',
+                    budgetEstimate: estimate,
+                  }
+                : it
+            )
+          );
+          showToast('お出かけスポットを更新しました');
+        } else {
+          const item = {
+            id: `item-${Date.now()}`, ...newItemForm,
+            title: newItemForm.title.trim(),
+            area: newItemForm.area.trim() || 'エリア未設定',
+            budgetEstimate: estimate,
+            createdAt: new Date().toISOString().slice(0, 10),
+            completedAt: null, log: '',
+          };
+          setItems((prev) => [item, ...prev]);
+          showToast('お出かけスポットを追加しました');
+        }
+        setIsAddOutingOpen(false);
+        setEditingOutingId(null);
+        setQuickRawText('');
+        setNewItemForm({
+          title: '', area: '', mapUrl: '', duration: '半日', budgetTier: '5k', distance: '30分以内',
+          tags: [], valueId: valueOptions[0]?.id || 'family_memory', status: 'candidate', note: '',
+        });
+      };
+
+      // 追加・更新処理（やりたいことToDo）
+      const handleAddTodo = (e) => {
+        e.preventDefault();
+        if (!newTodoForm.title.trim()) return;
+        if (editingTodoId) {
+          setTodos((prev) =>
+            prev.map((t) =>
+              t.id === editingTodoId
+                ? {
+                    ...t,
+                    ...newTodoForm,
+                    title: newTodoForm.title.trim(),
+                    budgetEstimate: Number(newTodoForm.budgetEstimate) || 0,
+                  }
+                : t
+            )
+          );
+          showToast('やりたいこと（ToDo）を更新しました');
+        } else {
+          const todo = {
+            id: `todo-${Date.now()}`, ...newTodoForm,
+            title: newTodoForm.title.trim(),
+            budgetEstimate: Number(newTodoForm.budgetEstimate) || 0,
+            createdAt: new Date().toISOString().slice(0, 10),
+            completedAt: null, log: '',
+          };
+          setTodos((prev) => [todo, ...prev]);
+          showToast('やりたいこと（ToDo）を追加しました');
+        }
+        setIsAddTodoOpen(false);
+        setEditingTodoId(null);
+        setNewTodoForm({
+          title: '', category: todoCategories[0] || '家事・片づけ', duration: '30分', energy: 'mid', owner: '自分',
+          valueId: valueOptions[0]?.id || 'daily_taste', budgetEstimate: 0, status: 'candidate', note: '',
+        });
+      };
+
+      // 編集モーダルを開く
+      const handleOpenEditOuting = (item) => {
+        setEditingOutingId(item.id);
+        setQuickRawText('');
+        setNewItemForm({
+          title: item.title || '',
+          area: item.area || '',
+          mapUrl: item.mapUrl || '',
+          duration: item.duration || '半日',
+          budgetTier: item.budgetTier || '5k',
+          distance: item.distance || '30分以内',
+          tags: Array.isArray(item.tags) ? item.tags : [],
+          valueId: item.valueId || valueOptions[0]?.id || 'family_memory',
+          status: item.status || 'candidate',
+          note: item.note || '',
+        });
+        setIsAddOutingOpen(true);
+      };
+
+      const handleOpenEditTodo = (todo) => {
+        setEditingTodoId(todo.id);
+        setNewTodoForm({
+          title: todo.title || '',
+          category: todo.category || todoCategories[0] || '家事・片づけ',
+          duration: todo.duration || '30分',
+          energy: todo.energy || 'mid',
+          owner: todo.owner || '自分',
+          valueId: todo.valueId || valueOptions[0]?.id || 'daily_taste',
+          budgetEstimate: Number(todo.budgetEstimate) || 0,
+          status: todo.status || 'candidate',
+          note: todo.note || '',
+        });
+        setIsAddTodoOpen(true);
+      };
+
+      // GoogleマップURLをGASで解析
+      const handleParseQuickText = async () => {
+        const raw = quickRawText.trim();
+        if (!raw) return;
+        const urlMatch = raw.match(/https?:\/\/[^\s]+/);
+        if (urlMatch && GAS_ENDPOINT) {
+          setIsParsing(true);
+          try {
+            const res = await fetch(`${GAS_ENDPOINT}?url=${encodeURIComponent(urlMatch[0])}`);
+            const data = await res.json();
+            if (data && !data.error) {
+              setNewItemForm((prev) => ({
+                ...prev,
+                title: data.title || prev.title,
+                area: data.area || prev.area,
+                mapUrl: data.mapUrl || urlMatch[0],
+                duration: data.duration || prev.duration,
+                budgetTier: data.budgetTier || prev.budgetTier,
+                distance: data.distance || prev.distance,
+                valueId: data.valueId || prev.valueId,
+                tags: Array.from(new Set([...prev.tags, ...(data.guessedTags || [])])),
+              }));
+              showToast('URLからスポット情報・タグ・予算を自動入力しました！');
+              setIsParsing(false);
+              return;
+            }
+          } catch (err) {
+            console.error('GAS parse failed:', err);
+          }
+          setIsParsing(false);
+        }
+        const parsed = parseQuickInputLocal(raw);
+        if (!parsed) return;
+        setNewItemForm((prev) => ({
+          ...prev, title: parsed.title, area: parsed.area, mapUrl: parsed.mapUrl,
+          tags: Array.from(new Set([...prev.tags, ...parsed.guessedTags])),
+        }));
+        showToast('テキストからタイトル・エリア・タグを推測しました');
+      };
+
+      // 追加処理（お出かけ）
+      const handleAddItem = (e) => {
+        e.preventDefault();
+        if (!newItemForm.title.trim()) return;
+        const estimate = BUDGET_TIERS[newItemForm.budgetTier]?.estimate || 5000;
+        const item = {
+          id: `item-${Date.now()}`, ...newItemForm,
+          title: newItemForm.title.trim(),
+          area: newItemForm.area.trim() || 'エリア未設定',
+          budgetEstimate: estimate,
+          createdAt: new Date().toISOString().slice(0, 10),
+          completedAt: null, log: '',
+        };
+        setItems((prev) => [item, ...prev]);
+        setIsAddOutingOpen(false);
+        setQuickRawText('');
+        setNewItemForm({
+          title: '', area: '', mapUrl: '', duration: '半日', budgetTier: '5k', distance: '30分以内',
+          tags: [], valueId: valueOptions[0]?.id || 'family_memory', status: 'candidate', note: '',
+        });
+        showToast('お出かけスポットを追加しました');
+      };
+
+      // 追加処理（やりたいことToDo）
+      const handleAddTodo = (e) => {
+        e.preventDefault();
+        if (!newTodoForm.title.trim()) return;
+        const todo = {
+          id: `todo-${Date.now()}`, ...newTodoForm,
+          title: newTodoForm.title.trim(),
+          budgetEstimate: Number(newTodoForm.budgetEstimate) || 0,
+          createdAt: new Date().toISOString().slice(0, 10),
+          completedAt: null, log: '',
+        };
+        setTodos((prev) => [todo, ...prev]);
+        setIsAddTodoOpen(false);
+        setNewTodoForm({
+          title: '', category: todoCategories[0] || '家事・片づけ', duration: '30分', energy: 'mid', owner: '自分',
+          valueId: valueOptions[0]?.id || 'daily_taste', budgetEstimate: 0, status: 'candidate', note: '',
+        });
+        showToast('やりたいこと（ToDo）を追加しました');
+      };
+
+      // ステータス変更
+      const handleStatusChange = (type, target, nextStatus) => {
+        if (nextStatus === 'done') {
+          setCompleteTarget({ type, item: target });
+          setCompleteLogText(target.log || '');
+          return;
+        }
+        if (type === 'outing') {
+          setItems((prev) => prev.map((it) => (it.id === target.id ? { ...it, status: nextStatus } : it)));
+        } else {
+          setTodos((prev) => prev.map((it) => (it.id === target.id ? { ...it, status: nextStatus } : it)));
+        }
+        showToast(`「${STATUS_OPTIONS[nextStatus].label}」に変更しました`);
+      };
+
+      const handleConfirmComplete = () => {
+        if (!completeTarget) return;
+        const { type, item } = completeTarget;
+        const updater = (it) =>
+          it.id === item.id
+            ? { ...it, status: 'done', completedAt: new Date().toISOString().slice(0, 10), log: completeLogText.trim() }
+            : it;
+        if (type === 'outing') {
+          setItems((prev) => prev.map(updater));
+        } else {
+          setTodos((prev) => prev.map(updater));
+      const handleConfirmDelete = () => {
+        if (!deleteTarget) return;
+        if (deleteTarget.type === 'outing') {
+          setItems((prev) => prev.filter((it) => it.id !== deleteTarget.item.id));
+        } else {
+          setTodos((prev) => prev.filter((it) => it.id !== deleteTarget.item.id));
+        }
+        setDeleteTarget(null);
+        showToast('削除しました');
+      };
+
+      const handleDeleteTodo = (id) => {
+        setTodos((prev) => prev.filter((it) => it.id !== id));
+        showToast('削除しました');
+      };
+
+      const handleDowngradeBudget = (id) => {
+        setItems((prev) =>
+          prev.map((it) => {
+            if (it.id !== id) return it;
+            const reduced = Math.max(2000, Math.round((it.budgetEstimate * 0.7) / 1000) * 1000);
+            return {
+              ...it, budgetEstimate: reduced,
+              duration: it.duration === '宿泊' ? '1日' : it.duration,
+              note: it.note.includes('（ライト調整済）') ? it.note : `${it.note}（ライト調整済）`.trim(),
+            };
+          })
+        );
+        showToast('予算・プランをライトに調整しました');
+      };
+
+      const handleResetDemo = () => {
+        setItems(INITIAL_ITEMS);
+        setTodos(INITIAL_TODOS);
+        setBudget(INITIAL_BUDGET);
+        setMvv(INITIAL_MVV);
+        setTagOptions(INITIAL_TAG_OPTIONS);
+        setTodoCategories(INITIAL_TODO_CATEGORIES);
+        setValueOptions(VALUE_OPTIONS);
+        showToast('初期サンプルデータに戻しました');
+      };
+
+      // フィルター集計
+      const filteredItems = useMemo(() => {
+        return items.filter((item) => {
+          if (statusFilter === 'active' && (item.status === 'done' || item.status === 'shelved')) return false;
+          if (statusFilter === 'candidate' && item.status !== 'candidate') return false;
+          if (statusFilter === 'done' && item.status !== 'done') return false;
+          if (statusFilter === 'shelved' && item.status !== 'shelved') return false;
+          if (selectedFilter === 'すべて') return true;
+          if (['30分以内', '1時間以内', '遠出'].includes(selectedFilter)) return item.distance === selectedFilter;
+          return item.tags.includes(selectedFilter);
+        });
+      }, [items, selectedFilter, statusFilter]);
+
+      const filteredTodos = useMemo(() => {
+        return todos.filter((t) => {
+          if (todoStatusFilter === 'active' && (t.status === 'done' || t.status === 'shelved')) return false;
+          if (todoStatusFilter === 'candidate' && t.status !== 'candidate') return false;
+          if (todoStatusFilter === 'done' && t.status !== 'done') return false;
+          if (todoStatusFilter === 'shelved' && t.status !== 'shelved') return false;
+          if (todoCatFilter !== 'すべて' && t.category !== todoCatFilter) return false;
+          if (todoDurationFilter !== 'すべて' && t.duration !== todoDurationFilter) return false;
+          if (todoOwnerFilter !== 'すべて' && t.owner !== todoOwnerFilter) return false;
+          return true;
+        });
+      }, [todos, todoCatFilter, todoDurationFilter, todoOwnerFilter, todoStatusFilter]);
+
+      // 予算計算（お出かけの今期候補＋予算が設定されたToDoの今期候補）
+      const candidateItems = useMemo(() => items.filter((it) => it.status === 'candidate'), [items]);
+      const candidateTodoCosts = useMemo(() => todos.filter((t) => t.status === 'candidate' && (Number(t.budgetEstimate) || 0) > 0), [todos]);
+      const candidateTotal = useMemo(() => {
+        const oSum = candidateItems.reduce((sum, it) => sum + (Number(it.budgetEstimate) || 0), 0);
+        const tSum = candidateTodoCosts.reduce((sum, t) => sum + (Number(t.budgetEstimate) || 0), 0);
+        return oSum + tSum;
+      }, [candidateItems, candidateTodoCosts]);
+
+      const budgetDiff = budget.annualPool - candidateTotal;
+      const isOverBudget = budgetDiff < 0;
+      const overAmount = Math.abs(budgetDiff);
+      const progressPercent = budget.annualPool > 0 ? Math.min(100, Math.round((candidateTotal / budget.annualPool) * 100)) : 100;
+
+      // Value統計（お出かけ＋ToDo合算）
+      const valueStats = useMemo(() => {
+        const allActive = [...items, ...todos].filter((it) => it.status === 'candidate' || it.status === 'done');
+        const totalCount = allActive.length || 1;
+        return valueOptions.map((v) => {
+          const count = allActive.filter((it) => it.valueId === v.id).length;
+          const doneCount = allActive.filter((it) => it.valueId === v.id && it.status === 'done').length;
+          const spend = allActive.filter((it) => it.valueId === v.id).reduce((s, it) => s + (Number(it.budgetEstimate) || 0), 0);
+          return { ...v, count, doneCount, spend, percent: Math.round((count / totalCount) * 100) };
+        });
+      }, [items, todos, valueOptions]);
+
+      // 完了タイムライン（お出かけ＋ToDo合算）
+      const completedTimeline = useMemo(() => {
+        const doneOutings = items.filter((it) => it.status === 'done').map((it) => ({ ...it, _type: 'outing' }));
+        const doneTodos = todos.filter((t) => t.status === 'done').map((t) => ({ ...t, _type: 'todo' }));
+        return [...doneOutings, ...doneTodos].sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
+      }, [items, todos]);
+
+      const getValueMeta = (valueId) => valueOptions.find((v) => v.id === valueId) || valueOptions[0] || VALUE_OPTIONS[0];
+      const getEnergyMeta = (energyId) => TODO_ENERGY_OPTIONS.find((e) => e.id === energyId) || TODO_ENERGY_OPTIONS[1];
+
+      // カスタムタグ・カテゴリ・Value追加削除
+      const toggleFormTag = (tag) => {
+        setNewItemForm((prev) => ({ ...prev, tags: prev.tags.includes(tag) ? prev.tags.filter((t) => t !== tag) : [...prev.tags, tag] }));
+      };
+      const handleAddCustomTag = () => {
+        const t = newTagInput.trim();
+        if (!t || tagOptions.includes(t)) return;
+        setTagOptions((prev) => [...prev, t]);
+        setNewItemForm((prev) => ({ ...prev, tags: [...prev.tags, t] }));
+        setNewTagInput('');
+        showToast(`タグ「${t}」を追加しました`);
+      };
+      const handleRemoveCustomTag = (tag) => {
+        setTagOptions((prev) => prev.filter((t) => t !== tag));
+        setNewItemForm((prev) => ({ ...prev, tags: prev.tags.filter((t) => t !== tag) }));
+      };
+      const handleAddTodoCategory = () => {
+        const c = newTodoCatInput.trim();
+        if (!c || todoCategories.includes(c)) return;
+        setTodoCategories((prev) => [...prev, c]);
+        setNewTodoForm((prev) => ({ ...prev, category: c }));
+        setNewTodoCatInput('');
+        showToast(`カテゴリ「${c}」を追加しました`);
+      };
+      const handleRemoveTodoCategory = (cat) => {
+        if (todoCategories.length <= 1) return;
+        const next = todoCategories.filter((c) => c !== cat);
+        setTodoCategories(next);
+        if (newTodoForm.category === cat) setNewTodoForm((prev) => ({ ...prev, category: next[0] }));
+      };
+      const handleAddCustomValue = (targetType) => {
+        const label = newValueInput.trim();
+        if (!label) return;
+        const palette = [
+          { color: 'bg-sky-950/70 text-sky-300 border-sky-800/60', barColor: 'bg-sky-500' },
+          { color: 'bg-violet-950/70 text-violet-300 border-violet-800/60', barColor: 'bg-violet-500' },
+          { color: 'bg-orange-950/70 text-orange-300 border-orange-800/60', barColor: 'bg-orange-500' },
+        ];
+        const pick = palette[valueOptions.length % palette.length];
+        const newVal = { id: `val_${Date.now()}`, label, ...pick };
+        setValueOptions((prev) => [...prev, newVal]);
+        if (targetType === 'outing') setNewItemForm((prev) => ({ ...prev, valueId: newVal.id }));
+        else setNewTodoForm((prev) => ({ ...prev, valueId: newVal.id }));
+        setNewValueInput('');
+        showToast(`Value「${label}」を追加しました`);
+      };
+      const handleRemoveCustomValue = (id) => {
+        if (valueOptions.length <= 1) return;
+        const next = valueOptions.filter((v) => v.id !== id);
+        setValueOptions(next);
+        if (newItemForm.valueId === id) setNewItemForm((prev) => ({ ...prev, valueId: next[0].id }));
+        if (newTodoForm.valueId === id) setNewTodoForm((prev) => ({ ...prev, valueId: next[0].id }));
+      };
+
+      // 追加ボタンの動作（現在開いているタブに合わせる）
+      const handleOpenAdd = () => {
+        if (activeTab === 'todo') {
+          setEditingTodoId(null);
+          setNewTodoForm({
+            title: '', category: todoCategories[0] || '家事・片づけ', duration: '30分', energy: 'mid', owner: '自分',
+            valueId: valueOptions[0]?.id || 'daily_taste', budgetEstimate: 0, status: 'candidate', note: '',
+          });
+          setIsAddTodoOpen(true);
+        } else {
+          setEditingOutingId(null);
+          setQuickRawText('');
+          setNewItemForm({
+            title: '', area: '', mapUrl: '', duration: '半日', budgetTier: '5k', distance: '30分以内',
+            tags: [], valueId: valueOptions[0]?.id || 'family_memory', status: 'candidate', note: '',
+          });
+          setIsAddOutingOpen(true);
+        }
+      };
+
+      return (
+        <div className="min-h-screen bg-[#0b0e11] text-slate-200 pb-24 sm:pb-12">
+          {/* ヘッダー */}
+          <header className="sticky top-0 z-30 bg-[#0b0e11]/90 backdrop-blur-md border-b border-slate-800">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-lg shadow-teal-900/40 text-lg">
+                  🧭
+                </div>
+                <div>
+                  <h1 className="text-base sm:text-lg font-bold tracking-tight text-white leading-none">
+                    Two Compass
+                  </h1>
+                  <p className="text-[11px] text-slate-400 mt-0.5">お出かけ・やりたいこと＆予算</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleResetDemo}
+                  title="サンプルデータをリセット"
+                  className="px-2.5 py-2 text-xs text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                >
+                  ↺
+                </button>
+                <button
+                  onClick={handleOpenAdd}
+                  className={`inline-flex items-center gap-1.5 text-white text-sm font-medium px-3.5 py-2 rounded-xl shadow-sm transition-all active:scale-95 ${
+                    activeTab === 'todo' ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-teal-600 hover:bg-teal-500'
+                  }`}
+                >
+                  <span>＋</span>
+                  <span className="hidden sm:inline">{activeTab === 'todo' ? 'やりたいことを追加' : 'お出かけを追加'}</span>
+                  <span className="sm:hidden">追加</span>
+                </button>
+              </div>
+            </div>
+
+            {/* PC・タブレット用タブ（4タブ） */}
+            <div className="hidden sm:block max-w-5xl mx-auto px-6">
+              <nav className="flex gap-6 -mb-px">
+                {[
+                  { id: 'outing', label: '📍 お出かけ（行きたい場所）' },
+                  { id: 'todo', label: '✅ やりたいこと（暮らし・ToDo）' },
+                  { id: 'budget', label: '💰 予算ボード', alert: isOverBudget },
+                  { id: 'compass', label: '🧭 コンパス（MVV・振り返り）' },
+                ].map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex items-center gap-2 py-3 text-sm font-medium border-b-2 transition-colors ${
+                        isActive
+                          ? tab.id === 'todo'
+                            ? 'border-indigo-400 text-indigo-300'
+                            : 'border-teal-400 text-teal-300'
+                          : 'border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                      {tab.alert && (
+                        <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                          超過中
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </header>
+
+          <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7">
+            {/* ==========================================
+                1. お出かけ（行きたい場所）
+               ========================================== */}
+            {activeTab === 'outing' && (
+              <div className="space-y-5">
+                <section className="bg-[#14181f] rounded-2xl p-4 sm:p-5 border border-slate-800 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-slate-200">
+                      🎛️ 今日の条件で即決する
+                    </div>
+                    <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl text-xs border border-slate-800">
+                      {[
+                        { id: 'active', label: '未完了' },
+                        { id: 'candidate', label: '今期候補' },
+                        { id: 'done', label: '完了' },
+                        { id: 'shelved', label: '保留' },
+                      ].map((sf) => (
+                        <button
+                          key={sf.id}
+                          onClick={() => setStatusFilter(sf.id)}
+                          className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                            statusFilter === sf.id ? 'bg-slate-700 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {sf.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {['すべて', '30分以内', '1時間以内', '遠出', ...tagOptions].map((label) => {
+                      const active = selectedFilter === label;
+                      return (
+                        <button
+                          key={label}
+                          onClick={() => setSelectedFilter(label)}
+                          className={`px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
+                            active
+                              ? 'bg-teal-600 text-white border-teal-500 shadow-sm'
+                              : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-teal-500/60'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <div className="flex items-center justify-between px-1">
+                  <p className="text-xs sm:text-sm text-slate-400">
+                    条件に一致：<span className="font-bold text-white">{filteredItems.length}件</span>
+                  </p>
+                  <button
+                    onClick={() => setActiveTab('budget')}
+                    className={`text-xs font-medium inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
+                      isOverBudget
+                        ? 'bg-rose-950/60 text-rose-300 border-rose-800/60'
+                        : 'bg-teal-950/60 text-teal-300 border-teal-800/60'
+                    }`}
+                  >
+                    💰 今期候補 合計 ¥{candidateTotal.toLocaleString()}
+                  </button>
+                </div>
+
+                {filteredItems.length === 0 ? (
+                  <div className="bg-[#14181f] rounded-2xl border border-dashed border-slate-700 p-10 text-center space-y-3">
+                    <div className="text-3xl">☕</div>
+                    <p className="text-sm font-medium text-slate-300">この条件に合うスポットはまだありません</p>
+                    <button onClick={() => setSelectedFilter('すべて')} className="text-xs text-teal-400 font-medium underline">
+                      フィルターを解除する
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {filteredItems.map((item) => {
+                      const valMeta = getValueMeta(item.valueId);
+                      return (
+                        <article key={item.id} className="bg-[#1a1f29] rounded-xl p-3.5 border border-slate-700/80 shadow-md hover:border-teal-500/60 transition-colors flex flex-col justify-between gap-2.5">
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full border ${valMeta.color}`}>{valMeta.label}</span>
+                                <span className="text-[11px] text-slate-400 truncate">📍 {item.area}</span>
+                              </div>
+                              {item.mapUrl && (
+                                <a href={item.mapUrl} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[10px] font-medium text-teal-300 hover:text-teal-200 bg-teal-950/80 border border-teal-800/60 px-2 py-0.5 rounded-md transition-colors">
+                                  マップ ↗
+                                </a>
+                              )}
+                            </div>
+
+                            <div>
+                              <h3 className="text-sm font-bold text-white leading-snug">{item.title}</h3>
+                              {item.note && <p className="text-[11px] text-slate-400 mt-0.5 leading-snug line-clamp-2">{item.note}</p>}
+                            </div>
+
+                            <div className="flex flex-wrap gap-1 text-[10px]">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/60">{item.duration}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/60">{item.distance}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/60">約¥{Number(item.budgetEstimate).toLocaleString()}</span>
+                              {item.tags.map((t) => (
+                                <span key={t} className="px-1.5 py-0.5 rounded bg-teal-950/60 text-teal-300 border border-teal-800/50">{t}</span>
+                              ))}
+                            </div>
+
+                            {item.status === 'done' && item.log && (
+                              <div className="bg-emerald-950/40 border border-emerald-800/50 rounded-lg p-2 text-[11px] text-emerald-200">
+                                <div className="font-semibold text-emerald-300">✅ {item.completedAt}</div>
+                                <p className="leading-snug mt-0.5">{item.log}</p>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-700/70 flex items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap gap-1">
+                              {Object.entries(STATUS_OPTIONS).map(([key, meta]) => {
+                                const active = item.status === key;
+                                return (
+                                  <button
+                                    key={key}
+                                    onClick={() => handleStatusChange('outing', item, key)}
+                                    className={`text-[10px] px-2 py-0.5 rounded-md border font-medium transition-all ${
+                                      active ? 'bg-slate-200 text-slate-900 border-slate-200' : 'bg-slate-900/90 text-slate-400 border-slate-700 hover:bg-slate-800'
+                                    }`}
+                                  >
+                                    {meta.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button onClick={() => handleOpenEditOuting(item)} className="px-1.5 py-1 text-slate-400 hover:text-teal-300 hover:bg-slate-800 rounded transition-colors text-xs" title="編集">✏️</button>
+                              <button onClick={() => setDeleteTarget({ type: 'outing', item })} className="px-1.5 py-1 text-slate-500 hover:text-rose-400 hover:bg-slate-800 rounded transition-colors text-xs" title="削除">🗑️</button>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ==========================================
+                2. やりたいこと（暮らし・ToDo）
+               ========================================== */}
+            {activeTab === 'todo' && (
+              <div className="space-y-5">
+                <section className="bg-[#14181f] rounded-2xl p-4 sm:p-5 border border-slate-800 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-semibold text-indigo-200">
+                      ✅ いまの空き時間・元気度で絞り込む
+                    </div>
+                    <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl text-xs border border-slate-800">
+                      {[
+                        { id: 'active', label: '未完了' },
+                        { id: 'candidate', label: '今期候補' },
+                        { id: 'done', label: '完了' },
+                        { id: 'shelved', label: '保留' },
+                      ].map((sf) => (
+                        <button
+                          key={sf.id}
+                          onClick={() => setTodoStatusFilter(sf.id)}
+                          className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                            todoStatusFilter === sf.id ? 'bg-slate-700 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {sf.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* カテゴリ */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-400">カテゴリ</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['すべて', ...todoCategories].map((c) => (
+                        <button
+                          key={c}
+                          onClick={() => setTodoCatFilter(c)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                            todoCatFilter === c ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-indigo-500/60'
+                          }`}
+                        >
+                          {c}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 所要時間 & 担当 */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-400">所要時間</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {['すべて', ...TODO_DURATION_OPTIONS].map((d) => (
+                          <button
+                            key={d}
+                            onClick={() => setTodoDurationFilter(d)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                              todoDurationFilter === d ? 'bg-slate-200 text-slate-900 border-slate-200' : 'bg-slate-900 text-slate-400 border-slate-700'
+                            }`}
+                          >
+                            {d}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-400">担当</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {['すべて', ...TODO_OWNER_OPTIONS].map((o) => (
+                          <button
+                            key={o}
+                            onClick={() => setTodoOwnerFilter(o)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                              todoOwnerFilter === o ? 'bg-slate-200 text-slate-900 border-slate-200' : 'bg-slate-900 text-slate-400 border-slate-700'
+                            }`}
+                          >
+                            {o}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <div className="px-1 text-xs sm:text-sm text-slate-400">
+                  該当タスク：<span className="font-bold text-white">{filteredTodos.length}件</span>
+                </div>
+
+                {filteredTodos.length === 0 ? (
+                  <div className="bg-[#14181f] rounded-2xl border border-dashed border-slate-700 p-10 text-center space-y-3">
+                    <div className="text-3xl">✨</div>
+                    <p className="text-sm font-medium text-slate-300">該当するやりたいことはありません</p>
+                    <button
+                      onClick={() => { setTodoCatFilter('すべて'); setTodoDurationFilter('すべて'); setTodoOwnerFilter('すべて'); }}
+                      className="text-xs text-indigo-400 font-medium underline"
+                    >
+                      条件をリセットする
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {filteredTodos.map((todo) => {
+                      const valMeta = getValueMeta(todo.valueId);
+                      const eMeta = getEnergyMeta(todo.energy);
+                      return (
+                        <article key={todo.id} className="bg-[#1a1f29] rounded-xl p-3.5 border border-slate-700/80 shadow-md hover:border-indigo-500/60 transition-colors flex flex-col justify-between gap-2.5">
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-950/80 text-indigo-300 border border-indigo-800/60">
+                                {todo.category}
+                              </span>
+                              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full border ${eMeta.badge}`}>
+                                {eMeta.label}
+                              </span>
+                              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full border ${valMeta.color}`}>
+                                {valMeta.label}
+                              </span>
+                            </div>
+
+                            <div>
+                              <h3 className="text-sm font-bold text-white leading-snug">{todo.title}</h3>
+                              {todo.note && <p className="text-[11px] text-slate-400 mt-0.5 leading-snug line-clamp-2 whitespace-pre-wrap">{todo.note}</p>}
+                            </div>
+
+                            <div className="flex flex-wrap gap-1 text-[10px]">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/60">⏱ {todo.duration}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/60">👤 {todo.owner}</span>
+                              {(Number(todo.budgetEstimate) || 0) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-950/50 text-amber-300 border border-amber-800/50 font-medium">
+                                  予算 ¥{Number(todo.budgetEstimate).toLocaleString()}
+                                </span>
+                              )}
+                            </div>
+
+                            {todo.status === 'done' && todo.log && (
+                              <div className="bg-emerald-950/40 border border-emerald-800/50 rounded-lg p-2 text-[11px] text-emerald-200">
+                                <div className="font-semibold text-emerald-300">✅ {todo.completedAt}</div>
+                                <p className="leading-snug mt-0.5">{todo.log}</p>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-700/70 flex items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap gap-1">
+                              {Object.entries(STATUS_OPTIONS).map(([key, meta]) => {
+                                const active = todo.status === key;
+                                return (
+                                  <button
+                                    key={key}
+                                    onClick={() => handleStatusChange('todo', todo, key)}
+                                    className={`text-[10px] px-2 py-0.5 rounded-md border font-medium transition-all ${
+                                      active ? 'bg-indigo-500 text-white border-indigo-400' : 'bg-slate-900/90 text-slate-400 border-slate-700 hover:bg-slate-800'
+                                    }`}
+                                  >
+                                    {meta.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button onClick={() => handleOpenEditTodo(todo)} className="px-1.5 py-1 text-slate-400 hover:text-indigo-300 hover:bg-slate-800 rounded transition-colors text-xs" title="編集">✏️</button>
+                              <button onClick={() => setDeleteTarget({ type: 'todo', item: todo })} className="px-1.5 py-1 text-slate-500 hover:text-rose-400 hover:bg-slate-800 rounded transition-colors text-xs" title="削除">🗑️</button>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ==========================================
+          {/* 新規追加・編集モーダル：お出かけ */}
+          {isAddOutingOpen && (
+            <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+              <div className="bg-[#1a1f29] border border-slate-700 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto">
+                <div className="sticky top-0 bg-[#1a1f29] px-5 py-4 border-b border-slate-700/80 flex items-center justify-between">
+                  <h2 className="text-base font-bold text-white">
+                    {editingOutingId ? '✏️ お出かけ（行きたい場所）を編集' : '📍 お出かけ（行きたい場所）を追加'}
+                  </h2>
+                  <button onClick={() => { setIsAddOutingOpen(false); setEditingOutingId(null); }} className="p-1.5 text-slate-400 hover:text-white rounded-lg text-lg">✕</button>
+                </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-slate-900 rounded-xl p-3.5 border border-slate-800">
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">年間体験予算枠</label>
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm text-slate-500">¥</span>
+                        <input type="number" step={10000} value={budget.annualPool} onChange={(e) => setBudget({ ...budget, annualPool: Math.max(0, Number(e.target.value)) })} className="w-full bg-transparent text-lg font-bold text-white focus:outline-none" />
+                      </div>
+                    </div>
+                    <div className="bg-slate-900 rounded-xl p-3.5 border border-slate-800">
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">生活防衛ライン</label>
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm text-slate-500">¥</span>
+                        <input type="number" step={100000} value={budget.emergencyFund} onChange={(e) => setBudget({ ...budget, emergencyFund: Math.max(0, Number(e.target.value)) })} className="w-full bg-transparent text-lg font-bold text-slate-200 focus:outline-none" />
+                      </div>
+                    </div>
+                    <div className="bg-slate-900 rounded-xl p-3.5 border border-slate-800">
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">今月の余剰見込み</label>
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm text-slate-500">¥</span>
+                        <input type="number" step={5000} value={budget.monthlySurplus} onChange={(e) => setBudget({ ...budget, monthlySurplus: Number(e.target.value) })} className="w-full bg-transparent text-lg font-bold text-teal-400 focus:outline-none" />
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className={`rounded-2xl p-5 border space-y-4 ${isOverBudget ? 'bg-rose-950/20 border-rose-800/50' : 'bg-teal-950/20 border-teal-800/50'}`}>
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-semibold text-slate-400">「今期候補」の概算合計（お出かけ＋予算付きToDo）</span>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-white mt-0.5">
+                        ¥{candidateTotal.toLocaleString()}
+                        <span className="text-sm font-medium text-slate-400 ml-2">/ 予算枠 ¥{budget.annualPool.toLocaleString()}</span>
+                      </div>
+                    </div>
+                    <div className={`text-sm font-bold px-3 py-1 rounded-full ${isOverBudget ? 'bg-rose-600 text-white' : 'bg-teal-600 text-white'}`}>
+                      {isOverBudget ? `¥${overAmount.toLocaleString()} オーバー` : `残り余裕 ¥${budgetDiff.toLocaleString()}`}
+                    </div>
+                  </div>
+
+                  <div className="w-full h-3.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div className={`h-full transition-all duration-500 ${isOverBudget ? 'bg-rose-500' : 'bg-teal-500'}`} style={{ width: `${progressPercent}%` }} />
+                  </div>
+
+                  {isOverBudget ? (
+                    <div className="bg-slate-900/90 rounded-xl p-4 border border-rose-800/40 space-y-3">
+                      <div className="text-sm font-bold text-rose-300">⚠️ 後悔しないためのトレードオフ（3つの選択肢）</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <div className="p-3 rounded-lg bg-[#14181f] border border-slate-800">
+                          <p className="font-bold text-white mb-1">1. 寝かせる（削る）</p>
+                          <p className="text-slate-400">優先度の低いものを「保留」にして来期に回します。</p>
+                        </div>
+                        <div className="p-3 rounded-lg bg-[#14181f] border border-slate-800">
+                          <p className="font-bold text-white mb-1">2. ずらす（グレード調整）</p>
+                          <p className="text-slate-400">「ライト調整」で日帰り化などを試せます。</p>
+                        </div>
+                        <div className="p-3 rounded-lg bg-[#14181f] border border-slate-800">
+                          <p className="font-bold text-white mb-1">3. 取りにいく（家計調整）</p>
+                          <p className="text-slate-400">あと <span className="font-bold text-rose-300">月＋¥{Math.ceil(overAmount / 12).toLocaleString()}</span> を捻出すれば全部叶います。</p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-teal-300">✅ 生活防衛ラインを崩さずに、すべての今期候補を実行できる安全な計画です。</div>
+                  )}
+                </section>
+
+                <section className="space-y-3">
+                  <h3 className="text-sm font-bold text-slate-200 px-1">今期候補リスト（予算シミュレーション）</h3>
+                  <div className="bg-[#14181f] rounded-2xl border border-slate-800 divide-y divide-slate-800/80">
+                    {candidateItems.length === 0 && candidateTodoCosts.length === 0 ? (
+                      <div className="p-8 text-center text-sm text-slate-400">予算の発生する今期候補はありません。</div>
+                    ) : (
+                      [...candidateItems.map(i => ({ ...i, _type: 'outing' })), ...candidateTodoCosts.map(t => ({ ...t, _type: 'todo' }))]
+                        .sort((a, b) => b.budgetEstimate - a.budgetEstimate)
+                        .map((item) => {
+                          const valMeta = getValueMeta(item.valueId);
+                          return (
+                            <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">{item._type === 'todo' ? 'ToDo' : 'お出かけ'}</span>
+                                  <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${valMeta.color}`}>{valMeta.label}</span>
+                                </div>
+                                <p className="text-sm font-bold text-white">{item.title}</p>
+                              </div>
+                              <div className="flex items-center justify-between sm:justify-end gap-3">
+                                <span className="text-sm font-bold text-white min-w-[85px] text-right">¥{Number(item.budgetEstimate).toLocaleString()}</span>
+                                <div className="flex items-center gap-1.5">
+                                  {item._type === 'outing' && (
+                                    <button onClick={() => handleDowngradeBudget(item.id)} className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800">ライト調整</button>
+                                  )}
+                                  <button onClick={() => handleStatusChange(item._type, item, 'shelved')} className="text-xs px-2.5 py-1.5 rounded-lg border border-rose-800/60 text-rose-300 hover:bg-rose-950/60 font-medium">保留にする</button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                    )}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* ==========================================
+                4. コンパス（MVV・振り返り）
+               ========================================== */}
+            {activeTab === 'compass' && (
+              <div className="space-y-6">
+                <section className="bg-[#14181f] rounded-2xl p-5 sm:p-6 border border-slate-800 space-y-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-white">✨ 夫婦のコンパス（Mission / Vision / Value）</h2>
+                    {!isEditingMvv ? (
+                      <button onClick={() => { setMvvDraft(mvv); setIsEditingMvv(true); }} className="text-xs font-medium text-teal-400 hover:bg-slate-800 px-2.5 py-1.5 rounded-lg">編集</button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => setIsEditingMvv(false)} className="text-xs text-slate-400 px-2.5 py-1.5 rounded-lg hover:bg-slate-800">キャンセル</button>
+                        <button onClick={() => { setMvv(mvvDraft); setIsEditingMvv(false); showToast('MVVを更新しました'); }} className="text-xs font-medium bg-teal-600 text-white px-3 py-1.5 rounded-lg hover:bg-teal-500">保存</button>
+                      </div>
+                    )}
+                  </div>
+
+                  {!isEditingMvv ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-slate-900 rounded-xl p-4 border border-slate-800 space-y-1.5">
+                        <span className="text-[10px] font-bold tracking-wider uppercase text-teal-400">Mission</span>
+                        <p className="text-sm font-medium text-slate-200 leading-relaxed">{mvv.mission}</p>
+                      </div>
+                      <div className="bg-slate-900 rounded-xl p-4 border border-slate-800 space-y-1.5">
+                        <span className="text-[10px] font-bold tracking-wider uppercase text-amber-400">Vision</span>
+                        <p className="text-sm font-medium text-slate-200 leading-relaxed">{mvv.vision}</p>
+                      </div>
+                      <div className="md:col-span-2 bg-slate-900 rounded-xl p-4 border border-slate-800 space-y-2">
+                        <span className="text-[10px] font-bold tracking-wider uppercase text-slate-400">Values</span>
+                        <ul className="space-y-1.5">
+                          {mvv.values.map((v, idx) => (
+                            <li key={idx} className="text-sm text-slate-300 flex items-start gap-2">
+                              <span className="w-5 h-5 rounded-full bg-teal-950 text-teal-300 border border-teal-800/60 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{idx + 1}</span>
+                              <span>{v}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-400 mb-1">Mission</label>
+                        <textarea rows={2} value={mvvDraft.mission} onChange={(e) => setMvvDraft({ ...mvvDraft, mission: e.target.value })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white p-3 text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-400 mb-1">Vision</label>
+                        <textarea rows={2} value={mvvDraft.vision} onChange={(e) => setMvvDraft({ ...mvvDraft, vision: e.target.value })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white p-3 text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-400 mb-1">Values（1行に1つ）</label>
+                        <textarea rows={3} value={mvvDraft.values.join('\n')} onChange={(e) => setMvvDraft({ ...mvvDraft, values: e.target.value.split('\n').filter((l) => l.trim() !== '') })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white p-3 text-sm" />
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <section className="bg-[#14181f] rounded-2xl p-5 border border-slate-800 space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-white">📊 時間・お金の配分バランス（お出かけ＋ToDo）</h2>
+                  </div>
+                  <div className="space-y-4">
+                    {valueStats.map((v) => (
+                      <div key={v.id} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs sm:text-sm">
+                          <span className="font-semibold text-slate-200">{v.label}</span>
+                          <span className="text-slate-400">
+                            <span className="font-bold text-white">{v.count}件</span>（完了{v.doneCount}） / 約¥{v.spend.toLocaleString()}
+                          </span>
+                        </div>
+                        <div className="w-full h-3 bg-slate-900 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full transition-all duration-500 ${v.barColor}`} style={{ width: `${Math.max(v.count > 0 ? 6 : 0, v.percent)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="bg-[#14181f] rounded-2xl p-5 border border-slate-800 space-y-4">
+                  <h2 className="text-base font-bold text-white">📅 完了した思い出・達成ログ（{completedTimeline.length}件）</h2>
+                  {completedTimeline.length === 0 ? (
+                    <p className="text-sm text-slate-400 py-4 text-center">まだ完了したログはありません。</p>
+                  ) : (
+                    <div className="relative pl-5 border-l-2 border-slate-700 space-y-5">
+                      {completedTimeline.map((item) => {
+                        const valMeta = getValueMeta(item.valueId);
+                        const isTodo = item._type === 'todo';
+                        return (
+                          <div key={item.id} className="relative">
+                            <span className={`absolute -left-[27px] top-1 w-3 h-3 rounded-full ring-4 ring-[#14181f] ${isTodo ? 'bg-indigo-400' : 'bg-emerald-400'}`} />
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                                <span className={`font-semibold ${isTodo ? 'text-indigo-300' : 'text-emerald-300'}`}>{item.completedAt || '日付未記録'}</span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{isTodo ? 'ToDo' : 'お出かけ'}</span>
+                                <span className={`text-[10px] px-2 py-0.5 rounded-full border ${valMeta.color}`}>{valMeta.label}</span>
+                              </div>
+                              <h3 className="text-sm font-bold text-white">{item.title}</h3>
+                              <p className="text-xs text-slate-300 leading-relaxed bg-slate-900 rounded-xl p-3 border border-slate-800">
+                                {item.log || '（感想メモはまだありません）'}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+          </main>
+
+          {/* スマホ用ボトムナビ（4タブ） */}
+          <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0b0e11]/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 flex items-center justify-around">
+            {[
+              { id: 'outing', label: 'お出かけ', icon: '📍' },
+              { id: 'todo', label: 'やりたい事', icon: '✅' },
+              { id: 'budget', label: '予算', icon: '💰', alert: isOverBudget },
+              { id: 'compass', label: 'コンパス', icon: '🧭' },
+            ].map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-[10px] font-medium transition-colors ${
+                    active ? (tab.id === 'todo' ? 'text-indigo-300 bg-indigo-950/60' : 'text-teal-300 bg-teal-950/60') : 'text-slate-400'
+                  }`}
+                >
+                  <span className="text-base">{tab.icon}</span>
+                  <span>{tab.label}</span>
+                  {tab.alert && <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-rose-500" />}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* 新規追加モーダル：お出かけ */}
+          {isAddOutingOpen && (
+            <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+              <div className="bg-[#14181f] border border-slate-800 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto">
+                <div className="sticky top-0 bg-[#14181f] px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                  <h2 className="text-base font-bold text-white">📍 お出かけ（行きたい場所）を追加</h2>
+                  <button onClick={() => setIsAddOutingOpen(false)} className="p-1.5 text-slate-400 hover:text-white rounded-lg text-lg">✕</button>
+                </div>
+
+                <form onSubmit={handleAddItem} className="p-5 space-y-4">
+                  <div className="bg-teal-950/30 rounded-xl p-3.5 border border-teal-800/50 space-y-2">
+                    <label className="block text-xs font-bold text-teal-300">Googleマップの共有URLを貼るだけ（自動入力）</label>
+                    <div className="flex gap-2">
+                      <input type="text" placeholder="https://maps.app.goo.gl/..." value={quickRawText} onChange={(e) => setQuickRawText(e.target.value)} className="flex-1 bg-slate-900 text-white rounded-lg border border-slate-700 px-3 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-teal-500" />
+                      <button type="button" onClick={handleParseQuickText} disabled={isParsing} className="shrink-0 bg-teal-600 hover:bg-teal-500 disabled:bg-teal-800 text-white text-xs font-medium px-3 py-2 rounded-lg">
+                        {isParsing ? '解析中…' : '自動入力'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">タイトル *</label>
+                      <input required type="text" value={newItemForm.title} onChange={(e) => setNewItemForm({ ...newItemForm, title: e.target.value })} placeholder="行きたい場所" className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-3 py-2 text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">エリア</label>
+                      <input type="text" value={newItemForm.area} onChange={(e) => setNewItemForm({ ...newItemForm, area: e.target.value })} placeholder="例：京都市左京区" className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-3 py-2 text-sm" />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">所要時間</label>
+                      <select value={newItemForm.duration} onChange={(e) => setNewItemForm({ ...newItemForm, duration: e.target.value })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-2 py-2 text-xs">
+                        {DURATION_OPTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">予算レンジ</label>
+                      <select value={newItemForm.budgetTier} onChange={(e) => setNewItemForm({ ...newItemForm, budgetTier: e.target.value })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-2 py-2 text-xs">
+                        {Object.entries(BUDGET_TIERS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">距離目安</label>
+                      <select value={newItemForm.distance} onChange={(e) => setNewItemForm({ ...newItemForm, distance: e.target.value })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-2 py-2 text-xs">
+                        {DISTANCE_OPTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1.5">条件タグ（追加・削除OK）</label>
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {tagOptions.map((t) => {
+                        const active = newItemForm.tags.includes(t);
+                        return (
+                          <div key={t} className={`inline-flex items-center rounded-full border text-xs font-medium overflow-hidden ${active ? 'bg-teal-600 text-white border-teal-500' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>
+                            <button type="button" onClick={() => toggleFormTag(t)} className="px-2.5 py-1.5">{t}</button>
+                            <button type="button" onClick={() => handleRemoveCustomTag(t)} className="pr-2 pl-0.5 py-1.5 opacity-60 hover:opacity-100">×</button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="flex gap-2">
+                      <input type="text" value={newTagInput} onChange={(e) => setNewTagInput(e.target.value)} placeholder="新しいタグを追加" className="flex-1 rounded-lg bg-slate-900 border border-slate-700 text-white px-2.5 py-1.5 text-xs" />
+                      <button type="button" onClick={handleAddCustomTag} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white">追加</button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1.5">満たしたいValue（追加・削除OK）</label>
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {valueOptions.map((v) => {
+                        const active = newItemForm.valueId === v.id;
+                        return (
+                          <div key={v.id} className={`inline-flex items-center rounded-full border text-xs font-medium overflow-hidden ${active ? `${v.color} ring-2 ring-teal-500` : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
+                            <button type="button" onClick={() => setNewItemForm({ ...newItemForm, valueId: v.id })} className="px-2.5 py-1.5">{v.label}</button>
+                            {valueOptions.length > 1 && <button type="button" onClick={() => handleRemoveCustomValue(v.id)} className="pr-2 pl-0.5 py-1.5 opacity-60 hover:opacity-100">×</button>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="flex gap-2">
+                      <input type="text" value={newValueInput} onChange={(e) => setNewValueInput(e.target.value)} placeholder="新しいValueを追加" className="flex-1 rounded-lg bg-slate-900 border border-slate-700 text-white px-2.5 py-1.5 text-xs" />
+                      <button type="button" onClick={() => handleAddCustomValue('outing')} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white">追加</button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">メモ（任意）</label>
+                    <textarea rows={2} value={newItemForm.note} onChange={(e) => setNewItemForm({ ...newItemForm, note: e.target.value })} placeholder="ベストな季節、予約のコツなど" className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-3 py-2 text-xs" />
+                  </div>
+
+                  <button type="submit" className="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 rounded-xl transition-all active:scale-[0.99]">
+                    {editingOutingId ? '変更を保存する' : 'お出かけリストに追加する'}
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* 新規追加・編集モーダル：やりたいこと（ToDo） */}
+          {isAddTodoOpen && (
+            <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+              <div className="bg-[#1a1f29] border border-slate-700 w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto">
+                <div className="sticky top-0 bg-[#1a1f29] px-5 py-4 border-b border-slate-700/80 flex items-center justify-between">
+                  <h2 className="text-base font-bold text-white">
+                    {editingTodoId ? '✏️ やりたいこと（ToDo）を編集' : '✅ やりたいこと（暮らし・ToDo）を追加'}
+                  </h2>
+                  <button onClick={() => { setIsAddTodoOpen(false); setEditingTodoId(null); }} className="p-1.5 text-slate-400 hover:text-white rounded-lg text-lg">✕</button>
+                </div>
+
+                <form onSubmit={handleAddTodo} className="p-5 space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">タイトル *</label>
+                    <input required type="text" value={newTodoForm.title} onChange={(e) => setNewTodoForm({ ...newTodoForm, title: e.target.value })} placeholder="例：子供部屋の片づけ、自己学習1章" className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-3 py-2.5 text-sm" />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1.5">カテゴリ（追加・削除OK）</label>
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {todoCategories.map((c) => {
+                        const active = newTodoForm.category === c;
+                        return (
+                          <div key={c} className={`inline-flex items-center rounded-full border text-xs font-medium overflow-hidden ${active ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>
+                            <button type="button" onClick={() => setNewTodoForm({ ...newTodoForm, category: c })} className="px-2.5 py-1.5">{c}</button>
+                            {todoCategories.length > 1 && <button type="button" onClick={() => handleRemoveTodoCategory(c)} className="pr-2 pl-0.5 py-1.5 opacity-60 hover:opacity-100">×</button>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="flex gap-2">
+                      <input type="text" value={newTodoCatInput} onChange={(e) => setNewTodoCatInput(e.target.value)} placeholder="新しいカテゴリを追加" className="flex-1 rounded-lg bg-slate-900 border border-slate-700 text-white px-2.5 py-1.5 text-xs" />
+                      <button type="button" onClick={handleAddTodoCategory} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white">追加</button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">所要時間</label>
+                      <select value={newTodoForm.duration} onChange={(e) => setNewTodoForm({ ...newTodoForm, duration: e.target.value })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-2 py-2 text-xs">
+                        {TODO_DURATION_OPTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">エネルギー</label>
+                      <select value={newTodoForm.energy} onChange={(e) => setNewTodoForm({ ...newTodoForm, energy: e.target.value })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-2 py-2 text-xs">
+                        {TODO_ENERGY_OPTIONS.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">担当</label>
+                      <select value={newTodoForm.owner} onChange={(e) => setNewTodoForm({ ...newTodoForm, owner: e.target.value })} className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-2 py-2 text-xs">
+                        {TODO_OWNER_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">概算予算（任意・収納代や書籍代など）</label>
+                    <div className="flex items-center gap-1 bg-slate-900 rounded-xl border border-slate-700 px-3 py-2">
+                      <span className="text-xs text-slate-400">¥</span>
+                      <input type="number" min="0" step="500" value={newTodoForm.budgetEstimate} onChange={(e) => setNewTodoForm({ ...newTodoForm, budgetEstimate: e.target.value })} className="w-full bg-transparent text-sm text-white focus:outline-none" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1.5">満たしたいValue</label>
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {valueOptions.map((v) => {
+                        const active = newTodoForm.valueId === v.id;
+                        return (
+                          <button type="button" key={v.id} onClick={() => setNewTodoForm({ ...newTodoForm, valueId: v.id })} className={`px-2.5 py-1.5 rounded-full border text-xs font-medium ${active ? `${v.color} ring-2 ring-indigo-500` : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
+                            {v.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">メモ / サブタスク</label>
+                    <textarea rows={2} value={newTodoForm.note} onChange={(e) => setNewTodoForm({ ...newTodoForm, note: e.target.value })} placeholder="・いらない服を袋に詰める&#10;・ボックスのサイズを測る" className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-3 py-2 text-xs" />
+                  </div>
+
+                  <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl transition-all active:scale-[0.99]">
+                    {editingTodoId ? '変更を保存する' : 'やりたいことリストに追加する'}
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* 削除確認モーダル */}
+          {deleteTarget && (
+            <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+              <div className="bg-[#1a1f29] border border-slate-700 w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-4">
+                <div className="space-y-1.5">
+                  <h3 className="text-base font-bold text-white">本当に削除しますか？</h3>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    「<span className="font-semibold text-white">{deleteTarget.item.title}</span>」をリストから削除します。この操作は取り消せません。
+                  </p>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    onClick={() => setDeleteTarget(null)}
+                    className="px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 rounded-xl border border-slate-700"
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    onClick={handleConfirmDelete}
+                    className="px-4 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white rounded-xl"
+                  >
+                    削除する
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* トースト通知 */}
+          {toastMessage && (
+            <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-800 border border-slate-600 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg">
+              {toastMessage}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
